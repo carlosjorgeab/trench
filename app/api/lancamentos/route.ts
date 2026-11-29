@@ -48,7 +48,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const permission = await requirePermission(request, 'financeiro', 'criar')
+  const userId = request.headers.get('x-trench-user-id')
+  const permission = await requirePermission(userId || '', 'financeiro', 'criar')
   if (!permission.allowed) return permission.response
 
   try {
@@ -138,7 +139,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  const permission = await requirePermission(request, 'financeiro', 'editar')
+  const userId = request.headers.get('x-trench-user-id')
+  const permission = await requirePermission(userId || '', 'financeiro', 'editar')
   if (!permission.allowed) return permission.response
 
   try {
@@ -255,7 +257,8 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const permission = await requirePermission(request, 'financeiro', 'deletar')
+  const userId = request.headers.get('x-trench-user-id')
+  const permission = await requirePermission(userId || '', 'financeiro', 'deletar')
   if (!permission.allowed) return permission.response
 
   try {
