@@ -75,8 +75,36 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
-    const { usuario_id, modulo } = body
 
+    if (Array.isArray(body.permissoes)) {
+      const usuarioId = body.usuario_id as string | undefined
+      if (!usuarioId || body.permissoes.length === 0) {
+        return NextResponse.json(
+          { success: false, error: 'usuario_id e a matriz de permissões são obrigatórios' },
+          { status: 400 }
+        )
+      }
+
+      const payload = body.permissoes.map((item: any) => montarPermissoes({
+        usuario_id: usuarioId,
+        modulo: item.modulo,
+        visualizar: item.visualizar,
+        criar: item.criar,
+        editar: item.editar,
+        deletar: item.deletar,
+        exportar: item.exportar,
+      }))
+
+      const { data, error } = await supabase
+        .from('permissoes')
+        .upsert(payload, { onConflict: 'usuario_id,modulo' })
+        .select()
+
+      if (error) throw error
+      return NextResponse.json({ success: true, data })
+    }
+
+    const { usuario_id, modulo } = body
     if (!usuario_id || !modulo) {
       return NextResponse.json(
         { success: false, error: 'usuario_id e modulo são obrigatórios' },
@@ -84,7 +112,6 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Upsert: cria ou atualiza a permissão do usuário para o módulo
     const payload = montarPermissoes(body)
     const { data, error } = await supabase
       .from('permissoes')
@@ -94,8 +121,17 @@ export async function POST(request: NextRequest) {
     if (error) throw error
     return NextResponse.json({ success: true, data: data[0] })
   } catch (error: any) {
+    console.error('Erro ao salvar permissões:', error)
+    const missingColumn = typeof error?.message === 'string' && error.message.includes("'editar' column")
     return NextResponse.json(
-      { success: false, error: error?.message || 'Erro ao salvar permissão' },
+      {
+        success: false,
+        error: missingColumn
+          ? 'Tabela permissoes desatualizada. Execute scripts/fix-permissoes-schema.sql no Supabase.'
+          : error?.message || 'Erro ao salvar permissão',
+        details: error?.details || null,
+        code: error?.code || null,
+      },
       { status: 500 }
     )
   }

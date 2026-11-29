@@ -67,7 +67,9 @@ import {
   EyeOff,
 } from 'lucide-react'
 import { useThemeConfig } from '../lib/theme-config-context'
-import ListItemText from '@mui/material/ListItemText'
+import { useAppUser } from '../lib/user-context'
+import { usePermissions } from '../lib/permissions-context'
+import { ModuleGuard } from '../components/ModuleGuard'
 
 interface LinkedCompany {
   id: number
@@ -214,6 +216,8 @@ const roleLabels: Record<string, { label: string; color: 'primary' | 'secondary'
 export default function AcessoPage() {
   const theme = useTheme()
   const { config } = useThemeConfig()
+  const { appUser } = useAppUser()
+  const { can } = usePermissions()
 
   // State
   const [users, setUsers] = useState<UserItem[]>([])
@@ -255,6 +259,7 @@ export default function AcessoPage() {
   // Company Request Dialog State
   const [requestDialogOpen, setRequestDialogOpen] = useState(false)
   const [selectedRequest, setSelectedRequest] = useState<CompanyRequest | null>(null)
+  const [requestObservation, setRequestObservation] = useState('')
 
   // Feedback State
   const [snackbarOpen, setSnackbarOpen] = useState(false)
@@ -267,7 +272,7 @@ export default function AcessoPage() {
       const res = await fetch('/api/usuarios')
       const json = await res.json()
       if (json.success) {
-        setUsers(json.data.map((u: any) => ({
+        const mappedUsers = (json.data as any[]).map((u: any) => ({
           id: u.id,
           nome: u.nome,
           email: u.email,
@@ -277,7 +282,8 @@ export default function AcessoPage() {
           empresas_vinculadas: u.empresas_vinculadas || [],
           ativo: u.ativo,
           created_at: u.created_at,
-        })))
+        }))
+        setUsers(mappedUsers)
       }
     } catch (error) {
       console.error('Erro ao buscar usuários:', error)
@@ -448,22 +454,25 @@ export default function AcessoPage() {
         // Salvar permissões granulares por módulo
         const userId = editingUserId || json.data?.id
         if (userId && dialogPermissions) {
-          const permissaoPromises = Object.values(dialogPermissions).map((perm) =>
-            fetch('/api/permissoes', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                usuario_id: userId,
+          const permissionResponse = await fetch('/api/permissoes', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              usuario_id: userId,
+              permissoes: Object.values(dialogPermissions).map((perm) => ({
                 modulo: perm.id,
                 visualizar: perm.visualizar,
                 criar: perm.criar,
                 editar: perm.editar,
                 deletar: perm.excluir,
                 exportar: perm.exportar,
-              }),
-            })
-          )
-          await Promise.all(permissaoPromises)
+              })),
+            }),
+          })
+          const permissionJson = await permissionResponse.json()
+          if (!permissionResponse.ok || !permissionJson.success) {
+            throw new Error(permissionJson.error || 'Usuário salvo, mas houve erro ao gravar permissões.')
+          }
         }
 
         setUserDialogOpen(false)
@@ -568,41 +577,63 @@ export default function AcessoPage() {
   }
 
   const handleSavePermissions = async () => {
+    if (!can('acesso', 'editar')) {
+      showSnackbar('Você não possui permissão para alterar permissões.', 'error')
+      return
+    }
     if (!selectedUserForPerms) return
     try {
-      // Salvar permissões para o usuário selecionado
-      for (const m of modules) {
-        await fetch('/api/permissoes', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            usuario_id: selectedUserForPerms,
+      const response = await fetch('/api/permissoes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          usuario_id: selectedUserForPerms,
+          permissoes: modules.map((m) => ({
             modulo: m.id,
             visualizar: m.visualizar,
             criar: m.criar,
             editar: m.editar,
             deletar: m.excluir,
             exportar: m.exportar,
-          }),
-        })
+          })),
+        }),
+      })
+      const json = await response.json()
+      if (!response.ok || !json.success) {
+        throw new Error(json.error || 'Erro ao salvar permissões')
       }
       showSnackbar('Permissões salvas com sucesso!')
-    } catch (error) {
+    } catch (error: any) {
       console.error('Erro ao salvar permissões:', error)
-      showSnackbar('Erro ao salvar permissões', 'error')
+      showSnackbar(error?.message || 'Erro ao salvar permissões', 'error')
     }
   }
 
+  const isAdministrativeProfile = (profile?: string) =>
+    profile === 'admin_sistema' || profile === 'admin' || profile === 'admin_empresa'
+
   const handleApproveRequest = async (requestId: number) => {
+    const isAdmin = isAdministrativeProfile(appUser?.perfil)
+    if (!isAdmin || !appUser?.id) {
+      showSnackbar('Somente administradores podem aprovar solicitações.', 'error')
+      return
+    }
+
     try {
       const res = await fetch('/api/solicitacoes-empresa', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: requestId, status: 'aprovado' }),
+        body: JSON.stringify({
+          id: requestId,
+          status: 'aprovado',
+          observacao_admin: requestObservation.trim() || 'Solicitação aprovada pelo administrador.',
+          aprovado_por: appUser.id,
+        }),
       })
       const json = await res.json()
       if (json.success) {
-        showSnackbar('Solicitação aprovada e empresa criada!')
+        showSnackbar(json.alreadyProcessed ? 'Esta solicitação já havia sido processada.' : 'Solicitação aprovada e empresa criada!')
+        setRequestObservation('')
         fetchCompanyRequests()
         fetchCompanies()
         fetchUsers()
@@ -616,15 +647,27 @@ export default function AcessoPage() {
   }
 
   const handleRejectRequest = async (requestId: number) => {
+    const isAdmin = isAdministrativeProfile(appUser?.perfil)
+    if (!isAdmin || !appUser?.id) {
+      showSnackbar('Somente administradores podem rejeitar solicitações.', 'error')
+      return
+    }
+
     try {
       const res = await fetch('/api/solicitacoes-empresa', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: requestId, status: 'rejeitado' }),
+        body: JSON.stringify({
+          id: requestId,
+          status: 'rejeitado',
+          observacao_admin: requestObservation.trim() || 'Solicitação rejeitada pelo administrador.',
+          aprovado_por: appUser.id,
+        }),
       })
       const json = await res.json()
       if (json.success) {
         showSnackbar('Solicitação rejeitada.')
+        setRequestObservation('')
         fetchCompanyRequests()
       } else {
         showSnackbar(json.error || 'Erro ao rejeitar', 'error')
@@ -637,6 +680,7 @@ export default function AcessoPage() {
 
   const openRequestDialog = (request: CompanyRequest) => {
     setSelectedRequest(request)
+    setRequestObservation(request.observacao_admin || '')
     setRequestDialogOpen(true)
   }
 
@@ -710,7 +754,7 @@ export default function AcessoPage() {
               <Grid item xs={12} sm={6} md={3}>
                 <Paper elevation={0} sx={{ p: 2, borderRadius: `${config.borderRadius}px`, border: '1px solid', borderColor: 'divider' }}>
                   <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>ADMINISTRADORES</Typography>
-                  <Typography variant="h4" sx={{ fontWeight: 700, my: 0.5 }}>{users.filter((u) => u.perfil === 'admin' || u.perfil === 'admin_sistema').length}</Typography>
+                  <Typography variant="h4" sx={{ fontWeight: 700, my: 0.5 }}>{users.filter((u) => u.perfil === 'admin' || u.perfil === 'admin_sistema' || u.perfil === 'admin_empresa').length}</Typography>
                   <Typography variant="caption" color="text.secondary">Acesso global irrestrito</Typography>
                 </Paper>
               </Grid>
@@ -1000,7 +1044,7 @@ export default function AcessoPage() {
                                       <IconButton size="small" color="success" onClick={() => handleApproveRequest(req.id)}><CheckCircle2 size={16} /></IconButton>
                                     </Tooltip>
                                     <Tooltip title="Rejeitar">
-                                      <IconButton size="small" color="error" onClick={() => handleRejectRequest(req.id)}><Lock size={16} /></IconButton>
+                                      <IconButton size="small" color="error" onClick={() => handleRejectRequest(req.id)}><Lock size="16" /></IconButton>
                                     </Tooltip>
                                   </>
                                 )}
@@ -1067,7 +1111,7 @@ export default function AcessoPage() {
                 const novoPerfil = e.target.value
                 setUserForm({ ...userForm, perfil: novoPerfil })
                 // Aplicar preset baseado no perfil selecionado
-                if (novoPerfil === 'admin_sistema' || novoPerfil === 'admin') applyDialogPermissionPreset('admin')
+                if (isAdministrativeProfile(novoPerfil)) applyDialogPermissionPreset('admin')
                 else if (novoPerfil === 'gestor') applyDialogPermissionPreset('gestor')
                 else if (novoPerfil === 'leitor') applyDialogPermissionPreset('leitor')
                 else applyDialogPermissionPreset('clear')
@@ -1177,12 +1221,28 @@ export default function AcessoPage() {
                     <Grid item xs={12}><Typography variant="caption" color="text.secondary">Observação do Admin</Typography><Typography variant="body2" sx={{ fontStyle: 'italic', color: 'text.secondary' }}>{selectedRequest.observacao_admin}</Typography></Grid>
                   )}
                 </Grid>
+
+                {/* Observação do administrador (apenas para solicitações pendentes) */}
+                {selectedRequest.status === 'pendente' && (
+                  <Grid item xs={12}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      multiline
+                      minRows={2}
+                      label="Observação do administrador"
+                      placeholder="Descreva o motivo da aprovação ou rejeição"
+                      value={requestObservation}
+                      onChange={(event) => setRequestObservation(event.target.value)}
+                    />
+                  </Grid>
+                )}
               </Box>
             )}
           </DialogContent>
           <DialogActions sx={{ p: 2, pt: 0 }}>
-            <Button onClick={() => { setRequestDialogOpen(false); setSelectedRequest(null) }}>Fechar</Button>
-            {selectedRequest?.status === 'pendente' && (
+            <Button onClick={() => { setRequestDialogOpen(false); setSelectedRequest(null); setRequestObservation('') }}>Fechar</Button>
+            {selectedRequest?.status === 'pendente' && isAdministrativeProfile(appUser?.perfil) && (
               <>
                 <Button variant="outlined" color="error" onClick={() => handleRejectRequest(selectedRequest!.id)}>Rejeitar</Button>
                 <Button variant="contained" color="success" onClick={() => handleApproveRequest(selectedRequest!.id)}>Aprovar</Button>

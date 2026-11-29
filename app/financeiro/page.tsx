@@ -15,6 +15,8 @@ import FileUpload from '../components/FileUpload'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { useAppUser } from '../lib/user-context'
 import { buildInstallmentSchedule } from '../lib/installments'
+import { usePermissions } from '../lib/permissions-context'
+import { ModuleGuard } from '../components/ModuleGuard'
 
 interface Lancamento {
   id: number
@@ -92,6 +94,7 @@ function calcularVencimentoFatura(
 
 export default function FinanceiroPage() {
   const { appUser } = useAppUser()
+  const { can } = usePermissions()
   const [activeTab, setActiveTab] = useState<'lancamentos' | 'cartoes' | 'bancos'>('lancamentos')
   const [selectedBancoId, setSelectedBancoId] = useState<string>('todos')
   const [filterTipo, setFilterTipo] = useState('todos')
@@ -163,7 +166,10 @@ export default function FinanceiroPage() {
     if (ids.length === 0) return
     try {
       for (const id of ids) {
-        await fetch(`/api/lancamentos?id=${id}`, { method: 'DELETE' })
+        await fetch(`/api/lancamentos?id=${id}`, {
+          method: 'DELETE',
+          headers: appUser?.id ? { 'x-trench-user-id': appUser.id } : {},
+        })
       }
       setSelectedIds(new Set())
       fetchLancamentos()
@@ -224,7 +230,10 @@ export default function FinanceiroPage() {
         }
         await fetch('/api/lancamentos', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(appUser?.id ? { 'x-trench-user-id': appUser.id } : {}),
+          },
           body: JSON.stringify(body),
         })
       }
@@ -479,7 +488,10 @@ export default function FinanceiroPage() {
 
       const res = await fetch('/api/lancamentos', {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(appUser?.id ? { 'x-trench-user-id': appUser.id } : {}),
+        },
         body: JSON.stringify(payload),
       })
       const data = await res.json()
@@ -661,6 +673,7 @@ export default function FinanceiroPage() {
         <Button
           variant="contained"
           size="small"
+          disabled={!can('financeiro', 'criar')}
           startIcon={<Plus size={16} />}
           onClick={() => {
             setEditingId(null)
@@ -673,205 +686,468 @@ export default function FinanceiroPage() {
         </Button>
       }
     >
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-        <Grid container spacing={2}>
-          {stats.map((stat) => (
-            <Grid item xs={12} sm={6} md={3} key={stat.label}>
-              <Card>
-                <CardContent>
-                  <Typography variant="overline" color="text.secondary" sx={{ fontWeight: 500 }}>
-                    {stat.label}
-                  </Typography>
-                  <Typography variant="h5" sx={{ fontWeight: 500, mt: 1, color: stat.color + '.main' }}>
-                    {stat.value}
-                  </Typography>
-                </CardContent>
-              </Card>
-            </Grid>
-          ))}
-        </Grid>
+      <ModuleGuard modulo="financeiro">
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+          <Grid container spacing={2}>
+            {stats.map((stat) => (
+              <Grid item xs={12} sm={6} md={3} key={stat.label}>
+                <Card>
+                  <CardContent>
+                    <Typography variant="overline" color="text.secondary" sx={{ fontWeight: 500 }}>
+                      {stat.label}
+                    </Typography>
+                    <Typography variant="h5" sx={{ fontWeight: 500, mt: 1, color: stat.color + '.main' }}>
+                      {stat.value}
+                    </Typography>
+                  </CardContent>
+                </Card>
+              </Grid>
+            ))}
+          </Grid>
 
-        {/* Abas: Todos Lançamentos vs Cartões de Crédito & Faturas */}
-        <Paper elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider' }}>
-          <Tabs
-            value={activeTab}
-            onChange={(_, val) => setActiveTab(val)}
-            sx={{ '& .MuiTab-root': { textTransform: 'none', fontWeight: 600 } }}
-          >
-            <Tab label="Lançamentos Financeiros" value="lancamentos" />
-            <Tab
-              icon={<CreditCard size={16} />}
-              iconPosition="start"
-              label={`Cartões de Crédito & Faturas (${cartoesCredito.length})`}
-              value="cartoes"
-            />
-          </Tabs>
-        </Paper>
+          {/* Abas: Todos Lançamentos vs Cartões de Crédito & Faturas */}
+          <Paper elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider' }}>
+            <Tabs
+              value={activeTab}
+              onChange={(_, val) => setActiveTab(val)}
+              sx={{ '& .MuiTab-root': { textTransform: 'none', fontWeight: 600 } }}
+            >
+              <Tab label="Lançamentos Financeiros" value="lancamentos" />
+              <Tab
+                icon={<CreditCard size={16} />}
+                iconPosition="start"
+                label={`Cartões de Crédito & Faturas (${cartoesCredito.length})`}
+                value="cartoes"
+              />
+            </Tabs>
+          </Paper>
 
-        {activeTab === 'cartoes' && (
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-            {/* Cards de Limite por Cartão */}
-            <Grid container spacing={2}>
-              {cartoesCredito.length === 0 ? (
-                <Grid item xs={12}>
-                  <Alert severity="info">
-                    Nenhum cartão de crédito cadastrado. Acesse <strong>Cadastros &gt; Contas</strong> e crie uma conta do tipo <strong>Cartão de Crédito</strong> informando o limite e o dia de vencimento.
-                  </Alert>
-                </Grid>
-              ) : (
-                cartoesCredito.map((cartao) => {
-                  const limiteTotal = Number(cartao.limite_cartao || 0)
-                  const utilizado = limiteUtilizadoPorCartao.get(cartao.id) || 0
-                  const disponivel = Math.max(0, limiteTotal - utilizado)
-                  const pct = limiteTotal > 0 ? Math.min(100, (utilizado / limiteTotal) * 100) : 0
-                  const barColor = pct >= 90 ? 'error' : pct >= 70 ? 'warning' : 'primary'
+          {activeTab === 'cartoes' && (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              {/* Cards de Limite por Cartão */}
+              <Grid container spacing={2}>
+                {cartoesCredito.length === 0 ? (
+                  <Grid item xs={12}>
+                    <Alert severity="info">
+                      Nenhum cartão de crédito cadastrado. Acesse <strong>Cadastros &gt; Contas</strong> e crie uma conta do tipo <strong>Cartão de Crédito</strong> informando o limite e o dia de vencimento.
+                    </Alert>
+                  </Grid>
+                ) : (
+                  cartoesCredito.map((cartao) => {
+                    const limiteTotal = Number(cartao.limite_cartao || 0)
+                    const utilizado = limiteUtilizadoPorCartao.get(cartao.id) || 0
+                    const disponivel = Math.max(0, limiteTotal - utilizado)
+                    const pct = limiteTotal > 0 ? Math.min(100, (utilizado / limiteTotal) * 100) : 0
+                    const barColor = pct >= 90 ? 'error' : pct >= 70 ? 'warning' : 'primary'
 
-                  return (
-                    <Grid item xs={12} sm={6} md={4} key={cartao.id}>
-                      <Card
-                        elevation={0}
-                        sx={{
-                          border: '1px solid',
-                          borderColor: selectedCartaoId === cartao.id.toString() ? 'primary.main' : 'divider',
-                          cursor: 'pointer',
-                        }}
-                        onClick={() => setSelectedCartaoId(cartao.id.toString())}
-                      >
-                        <CardContent>
-                          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                              <CreditCard size={18} />
-                              <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-                                {cartao.nome}
+                    return (
+                      <Grid item xs={12} sm={6} md={4} key={cartao.id}>
+                        <Card
+                          elevation={0}
+                          sx={{
+                            border: '1px solid',
+                            borderColor: selectedCartaoId === cartao.id.toString() ? 'primary.main' : 'divider',
+                            cursor: 'pointer',
+                          }}
+                          onClick={() => setSelectedCartaoId(cartao.id.toString())}
+                        >
+                          <CardContent>
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                <CreditCard size={18} />
+                                <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                                  {cartao.nome}
+                                </Typography>
+                              </Box>
+                              {cartao.dia_vencimento && (
+                                <Chip label={`Venc. dia ${String(cartao.dia_vencimento).padStart(2, '0')}`} size="small" variant="outlined" />
+                              )}
+                            </Box>
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.75 }}>
+                              <Typography variant="caption" color="text.secondary">
+                                Utilizado: <strong>{formatBRL(utilizado)}</strong>
+                              </Typography>
+                              <Typography variant="caption" color="text.secondary">
+                                Limite: <strong>{formatBRL(limiteTotal)}</strong>
                               </Typography>
                             </Box>
-                            {cartao.dia_vencimento && (
-                              <Chip label={`Venc. dia ${String(cartao.dia_vencimento).padStart(2, '0')}`} size="small" variant="outlined" />
-                            )}
-                          </Box>
-                          <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.75 }}>
-                            <Typography variant="caption" color="text.secondary">
-                              Utilizado: <strong>{formatBRL(utilizado)}</strong>
+                            <LinearProgress variant="determinate" value={pct} color={barColor} sx={{ height: 8, borderRadius: 4, mb: 1 }} />
+                            <Typography variant="caption" color="success.main" sx={{ fontWeight: 600 }}>
+                              Disponível: {formatBRL(disponivel)}
                             </Typography>
-                            <Typography variant="caption" color="text.secondary">
-                              Limite: <strong>{formatBRL(limiteTotal)}</strong>
-                            </Typography>
-                          </Box>
-                          <LinearProgress variant="determinate" value={pct} color={barColor} sx={{ height: 8, borderRadius: 4, mb: 1 }} />
-                          <Typography variant="caption" color="success.main" sx={{ fontWeight: 600 }}>
-                            Disponível: {formatBRL(disponivel)}
-                          </Typography>
-                        </CardContent>
-                      </Card>
-                    </Grid>
-                  )
-                })
-              )}
-            </Grid>
+                          </CardContent>
+                        </Card>
+                      </Grid>
+                    )
+                  })
+                )}
+              </Grid>
 
-            {/* Filtro de Fatura & Baixa Consolidada */}
-            {cartoesCredito.length > 0 && (
-              <Card>
+              {/* Filtro de Fatura & Baixa Consolidada */}
+              {cartoesCredito.length > 0 && (
+                <Card>
+                  <CardContent>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 2.5 }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+                        <FormControl size="small" sx={{ minWidth: 220 }}>
+                          <InputLabel>Cartão</InputLabel>
+                          <Select
+                            value={selectedCartaoId}
+                            label="Cartão"
+                            onChange={(e) => setSelectedCartaoId(e.target.value)}
+                          >
+                            <MenuItem value="todos">Todos os Cartões</MenuItem>
+                            {cartoesCredito.map((c) => (
+                              <MenuItem key={c.id} value={c.id.toString()}>{c.nome}</MenuItem>
+                            ))}
+                          </Select>
+                        </FormControl>
+                        <TextField
+                          size="small"
+                          label="Mês da Fatura"
+                          type="month"
+                          value={selectedFaturaMes}
+                          onChange={(e) => setSelectedFaturaMes(e.target.value)}
+                          InputLabelProps={{ shrink: true }}
+                        />
+                      </Box>
+
+                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+                        <Box sx={{ textAlign: 'right' }}>
+                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                            Total da Fatura ({selectedFaturaMes})
+                          </Typography>
+                          <Typography variant="h6" sx={{ fontWeight: 700, color: faturaResumo.pendente > 0 ? 'error.main' : 'success.main' }}>
+                            {formatBRL(faturaResumo.total)}
+                          </Typography>
+                        </Box>
+                        {faturaResumo.pendenteIds.length > 0 && selectedCartaoId !== 'todos' && (
+                          <Button
+                            variant="contained"
+                            color="success"
+                            size="small"
+                            startIcon={<CheckCircle2 size={16} />}
+                            onClick={handleOpenPayInvoice}
+                          >
+                            Pagar Fatura ({formatBRL(faturaResumo.pendente)})
+                          </Button>
+                        )}
+                      </Box>
+                    </Box>
+
+                    <TableContainer component={Paper} elevation={0} sx={{ overflowX: 'auto', width: '100%' }}>
+                      <Table sx={{ minWidth: 720 }}>
+                        <TableHead>
+                          <TableRow>
+                            <TableCell>Data Compra</TableCell>
+                            <TableCell>Cartão</TableCell>
+                            <TableCell>Descrição</TableCell>
+                            <TableCell>Parcela</TableCell>
+                            <TableCell>Vencimento</TableCell>
+                            <TableCell>Valor</TableCell>
+                            <TableCell>Status</TableCell>
+                            <TableCell align="right">Ações</TableCell>
+                          </TableRow>
+                        </TableHead>
+                        <TableBody>
+                          {faturaLancamentos.length === 0 ? (
+                            <TableRow>
+                              <TableCell colSpan={8} align="center" sx={{ py: 4 }}>
+                                <Typography color="text.secondary">
+                                  Nenhum lançamento de cartão encontrado para esta fatura.
+                                </Typography>
+                              </TableCell>
+                            </TableRow>
+                          ) : (
+                            faturaLancamentos.map((lanc) => {
+                              const total = (lanc.valor_principal || 0) + (lanc.juros || 0) + (lanc.acrecimos || 0)
+                              const cartaoNome = lanc.conta_id ? contaById.get(lanc.conta_id)?.nome || '-' : '-'
+                              return (
+                                <TableRow key={lanc.id}>
+                                  <TableCell>{new Date(lanc.data_lancamento).toLocaleDateString('pt-BR')}</TableCell>
+                                  <TableCell>{cartaoNome}</TableCell>
+                                  <TableCell>{lanc.descricao}</TableCell>
+                                  <TableCell>
+                                    <Chip
+                                      label={`${lanc.parcela_atual || 1}/${lanc.total_parcelas || 1}`}
+                                      size="small"
+                                      variant="outlined"
+                                    />
+                                  </TableCell>
+                                  <TableCell>{new Date(lanc.data_vencimento).toLocaleDateString('pt-BR')}</TableCell>
+                                  <TableCell sx={{ fontWeight: 600 }}>{formatBRL(total)}</TableCell>
+                                  <TableCell>
+                                    <Chip
+                                      label={lanc.status}
+                                      size="small"
+                                      color={lanc.status === 'pago' ? 'success' : lanc.status === 'vencido' ? 'error' : 'warning'}
+                                    />
+                                  </TableCell>
+                                  <TableCell align="right">
+                                    <IconButton size="small" onClick={() => handleEdit(lanc)} aria-label="Editar">
+                                      <Edit size={16} />
+                                    </IconButton>
+                                  </TableCell>
+                                </TableRow>
+                              )
+                            })
+                          )}
+                        </TableBody>
+                      </Table>
+                    </TableContainer>
+                  </CardContent>
+                </Card>
+              )}
+            </Box>
+          )}
+
+          {activeTab === 'lancamentos' && (
+            <>
+              <Card sx={{ mb: 3 }}>
                 <CardContent>
-                  <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2, mb: 2.5 }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-                      <FormControl size="small" sx={{ minWidth: 220 }}>
-                        <InputLabel>Cartão</InputLabel>
+                  <Typography variant="h6" sx={{ mb: 2, fontWeight: 500 }}>
+                    Filtros
+                  </Typography>
+
+                  <Grid container spacing={2} alignItems="center" sx={{ mb: 2 }}>
+                    <Grid item xs={12} sm={12} md={8}>
+                      <TextField
+                        fullWidth
+                        size="small"
+                        label="Descrição"
+                        placeholder="Buscar por descrição..."
+                        value={filterDescricao}
+                        onChange={(e) => setFilterDescricao(e.target.value)}
+                        InputProps={{
+                          startAdornment: <Search size={18} style={{ marginRight: 8, color: '#999' }} />,
+                        }}
+                      />
+                    </Grid>
+                    <Grid item xs={12} sm={6} md={4} sx={{ display: 'flex', alignItems: 'center', minWidth: 0, justifyContent: 'flex-end' }}>
+                      <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        Período: <strong>{getPeriodLabel(filterPeriodo)}</strong>
+                        {filterPeriodo === 'personalizado' && periodInicio && periodFim && (
+                          <> ({periodInicio} a {periodFim})</>
+                        )}
+                        {filterPeriodo !== 'personalizado' && filterPeriodo !== 'todo' && periodInicio && periodFim && (
+                          <> ({periodInicio} a {periodFim})</>
+                        )}
+                      </Typography>
+                    </Grid>
+                  </Grid>
+
+                  <Grid container spacing={2} alignItems="center">
+                    <Grid item xs={12} sm={6} md={3}>
+                      <FormControl fullWidth size="small">
+                        <InputLabel>Tipo</InputLabel>
                         <Select
-                          value={selectedCartaoId}
-                          label="Cartão"
-                          onChange={(e) => setSelectedCartaoId(e.target.value)}
+                          value={filterTipo}
+                          label="Tipo"
+                          onChange={(e) => setFilterTipo(e.target.value)}
                         >
-                          <MenuItem value="todos">Todos os Cartões</MenuItem>
-                          {cartoesCredito.map((c) => (
+                          <MenuItem value="todos">Todos</MenuItem>
+                          <MenuItem value="debito">Débito</MenuItem>
+                          <MenuItem value="credito">Crédito</MenuItem>
+                        </Select>
+                      </FormControl>
+                    </Grid>
+                    <Grid item xs={12} sm={6} md={3}>
+                      <FormControl fullWidth size="small">
+                        <InputLabel>Categoria</InputLabel>
+                        <Select
+                          value={filterCategoria}
+                          label="Categoria"
+                          onChange={(e) => setFilterCategoria(e.target.value)}
+                        >
+                          <MenuItem value="todos">Todas</MenuItem>
+                          {categorias.map((c) => (
                             <MenuItem key={c.id} value={c.id.toString()}>{c.nome}</MenuItem>
                           ))}
                         </Select>
                       </FormControl>
-                      <TextField
-                        size="small"
-                        label="Mês da Fatura"
-                        type="month"
-                        value={selectedFaturaMes}
-                        onChange={(e) => setSelectedFaturaMes(e.target.value)}
-                        InputLabelProps={{ shrink: true }}
-                      />
-                    </Box>
-
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-                      <Box sx={{ textAlign: 'right' }}>
-                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                          Total da Fatura ({selectedFaturaMes})
-                        </Typography>
-                        <Typography variant="h6" sx={{ fontWeight: 700, color: faturaResumo.pendente > 0 ? 'error.main' : 'success.main' }}>
-                          {formatBRL(faturaResumo.total)}
-                        </Typography>
-                      </Box>
-                      {faturaResumo.pendenteIds.length > 0 && selectedCartaoId !== 'todos' && (
-                        <Button
-                          variant="contained"
-                          color="success"
-                          size="small"
-                          startIcon={<CheckCircle2 size={16} />}
-                          onClick={handleOpenPayInvoice}
+                    </Grid>
+                    <Grid item xs={12} sm={6} md={3}>
+                      <FormControl fullWidth size="small">
+                        <InputLabel>Centro de Custo</InputLabel>
+                        <Select
+                          value={filterCentroCusto}
+                          label="Centro de Custo"
+                          onChange={(e) => setFilterCentroCusto(e.target.value)}
                         >
-                          Pagar Fatura ({formatBRL(faturaResumo.pendente)})
-                        </Button>
-                      )}
-                    </Box>
-                  </Box>
+                          <MenuItem value="todos">Todos</MenuItem>
+                          {centrosCusto.map((c) => (
+                            <MenuItem key={c.id} value={c.id.toString()}>{c.nome}</MenuItem>
+                          ))}
+                        </Select>
+                      </FormControl>
+                    </Grid>
+                    <Grid item xs={12} sm={6} md={3}>
+                      <FormControl fullWidth size="small">
+                        <InputLabel>Período</InputLabel>
+                        <Select
+                          value={filterPeriodo}
+                          label="Período"
+                          onChange={(e) => setFilterPeriodo(e.target.value as PeriodOption)}
+                        >
+                          {periodOptions.map((opt) => (
+                            <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
+                          ))}
+                        </Select>
+                      </FormControl>
+                    </Grid>
 
+                    {filterPeriodo === 'personalizado' && (
+                      <>
+                        <Grid item xs={12} sm={6} md={3}>
+                          <TextField
+                            fullWidth
+                            size="small"
+                            label="Data Inicial"
+                            type="date"
+                            value={filterDataInicio}
+                            onChange={(e) => setFilterDataInicio(e.target.value)}
+                            InputLabelProps={{ shrink: true }}
+                            InputProps={{
+                              startAdornment: <Calendar size={18} style={{ marginRight: 8, color: '#999' }} />,
+                            }}
+                          />
+                        </Grid>
+                        <Grid item xs={12} sm={6} md={3}>
+                          <TextField
+                            fullWidth
+                            size="small"
+                            label="Data Final"
+                            type="date"
+                            value={filterDataFim}
+                            onChange={(e) => setFilterDataFim(e.target.value)}
+                            InputLabelProps={{ shrink: true }}
+                            InputProps={{
+                              startAdornment: <Calendar size={18} style={{ marginRight: 8, color: '#999' }} />,
+                            }}
+                          />
+                        </Grid>
+                        <Grid item xs={12} sm={6} md={2}>
+                          <Button
+                            variant="contained"
+                            fullWidth
+                            startIcon={<Filter size={16} />}
+                            onClick={fetchLancamentos}
+                            sx={{ mt: 1.5 }}
+                          >
+                            Filtrar
+                          </Button>
+                        </Grid>
+                      </>
+                    )}
+                  </Grid>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardContent>
+                  {selectedIds.size > 0 && (
+                    <Box sx={{ mb: 2, p: 2, bgcolor: 'action.hover', borderRadius: 1, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+                      <Typography variant="body2" color="text.primary" sx={{ fontWeight: 500 }}>
+                        {selectedIds.size} lançamento(s) selecionado(s)
+                      </Typography>
+                      <Button variant="outlined" size="small" startIcon={<Copy size={16} />} onClick={handleBulkDuplicate}>
+                        Duplicar
+                      </Button>
+                      <Button variant="outlined" size="small" color="error" disabled={!can('financeiro', 'deletar')} startIcon={<Trash2 size={16} />} onClick={handleBulkDelete}>
+                        Deletar
+                      </Button>
+                      <Button variant="text" size="small" onClick={() => setSelectedIds(new Set())}>
+                        Limpar seleção
+                      </Button>
+                    </Box>
+                  )}
+
+                  <Typography variant="h6" sx={{ mb: 2, fontWeight: 500 }}>
+                    Lançamentos
+                  </Typography>
                   <TableContainer component={Paper} elevation={0} sx={{ overflowX: 'auto', width: '100%' }}>
-                    <Table sx={{ minWidth: 720 }}>
+                    <Table sx={{ minWidth: 940 }}>
                       <TableHead>
                         <TableRow>
-                          <TableCell>Data Compra</TableCell>
-                          <TableCell>Cartão</TableCell>
+                          <TableCell style={{ width: 48 }}>
+                            <Checkbox
+                              checked={selectedIds.size === filteredLancamentos.length && filteredLancamentos.length > 0}
+                              indeterminate={selectedIds.size > 0 && selectedIds.size < filteredLancamentos.length}
+                              onChange={toggleSelectAll}
+                              size="small"
+                            />
+                          </TableCell>
+                          <TableCell>Data</TableCell>
+                          <TableCell>Tipo</TableCell>
+                          <TableCell>Conta</TableCell>
                           <TableCell>Descrição</TableCell>
-                          <TableCell>Parcela</TableCell>
-                          <TableCell>Vencimento</TableCell>
-                          <TableCell>Valor</TableCell>
+                          <TableCell>Valor Principal</TableCell>
+                          <TableCell>Juros</TableCell>
+                          <TableCell>Acréscimos</TableCell>
+                          <TableCell>Total</TableCell>
                           <TableCell>Status</TableCell>
                           <TableCell align="right">Ações</TableCell>
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {faturaLancamentos.length === 0 ? (
+                        {filteredLancamentos.length === 0 ? (
                           <TableRow>
-                            <TableCell colSpan={8} align="center" sx={{ py: 4 }}>
+                            <TableCell colSpan={11} align="center" sx={{ py: 4 }}>
                               <Typography color="text.secondary">
-                                Nenhum lançamento de cartão encontrado para esta fatura.
+                                {loading ? 'Carregando...' : 'Nenhum lançamento encontrado. Clique em "Novo Lançamento" para criar.'}
                               </Typography>
                             </TableCell>
                           </TableRow>
                         ) : (
-                          faturaLancamentos.map((lanc) => {
+                          filteredLancamentos.map((lanc) => {
                             const total = (lanc.valor_principal || 0) + (lanc.juros || 0) + (lanc.acrecimos || 0)
-                            const cartaoNome = lanc.conta_id ? contaById.get(lanc.conta_id)?.nome || '-' : '-'
+                            const isSelected = selectedIds.has(lanc.id)
+                            const conta = lanc.conta_id ? contaById.get(lanc.conta_id) : undefined
                             return (
-                              <TableRow key={lanc.id}>
-                                <TableCell>{new Date(lanc.data_lancamento).toLocaleDateString('pt-BR')}</TableCell>
-                                <TableCell>{cartaoNome}</TableCell>
-                                <TableCell>{lanc.descricao}</TableCell>
-                                <TableCell>
-                                  <Chip
-                                    label={`${lanc.parcela_atual || 1}/${lanc.total_parcelas || 1}`}
+                              <TableRow key={lanc.id} selected={isSelected} sx={{ '&:hover': { bgcolor: isSelected ? 'action.selected' : 'action.hover' } }}>
+                                <TableCell style={{ width: 48 }}>
+                                  <Checkbox
+                                    checked={isSelected}
+                                    onChange={() => toggleSelection(lanc.id)}
                                     size="small"
-                                    variant="outlined"
                                   />
                                 </TableCell>
-                                <TableCell>{new Date(lanc.data_vencimento).toLocaleDateString('pt-BR')}</TableCell>
-                                <TableCell sx={{ fontWeight: 600 }}>{formatBRL(total)}</TableCell>
+                                <TableCell>{new Date(lanc.data_lancamento).toLocaleDateString('pt-BR')}</TableCell>
+                                <TableCell>
+                                  <Chip
+                                    label={lanc.tipo === 'debito' ? 'Débito' : 'Crédito'}
+                                    size="small"
+                                    color={lanc.tipo === 'debito' ? 'error' : 'success'}
+                                  />
+                                </TableCell>
+                                <TableCell>
+                                  {conta ? (
+                                    <Chip
+                                      icon={isCartaoTipo(conta.tipo) ? <CreditCard size={12} /> : undefined}
+                                      label={conta.nome}
+                                      size="small"
+                                      variant="outlined"
+                                      color={isCartaoTipo(conta.tipo) ? 'secondary' : 'default'}
+                                    />
+                                  ) : '-'}
+                                </TableCell>
+                                <TableCell>{lanc.descricao}</TableCell>
+                                <TableCell>{formatBRL(lanc.valor_principal)}</TableCell>
+                                <TableCell>{formatBRL(lanc.juros || 0)}</TableCell>
+                                <TableCell>{formatBRL(lanc.acrecimos || 0)}</TableCell>
+                                <TableCell sx={{ fontWeight: 600, color: lanc.tipo === 'debito' ? 'error.main' : 'success.main' }}>
+                                  {formatBRL(total)}
+                                </TableCell>
                                 <TableCell>
                                   <Chip
                                     label={lanc.status}
                                     size="small"
-                                    color={lanc.status === 'pago' ? 'success' : lanc.status === 'vencido' ? 'error' : 'warning'}
+                                    color={lanc.status === 'pago' ? 'success' : lanc.status === 'vencido' ? 'error' : lanc.status === 'cancelado' ? 'default' : 'warning'}
                                   />
                                 </TableCell>
                                 <TableCell align="right">
-                                  <IconButton size="small" onClick={() => handleEdit(lanc)} aria-label="Editar">
-                                    <Edit size={16} />
+                                  <IconButton size="small" disabled={!can('financeiro', 'editar')} onClick={() => handleEdit(lanc)} edge="end" aria-label="Editar">
+                                    <Edit size={18} />
                                   </IconButton>
                                 </TableCell>
                               </TableRow>
@@ -883,653 +1159,392 @@ export default function FinanceiroPage() {
                   </TableContainer>
                 </CardContent>
               </Card>
+            </>
+          )}
+        </Box>
+
+        {/* Confirm Delete Dialog */}
+        <ConfirmDialog
+          open={deleteConfirm.open}
+          onClose={closeDeleteConfirm}
+          onConfirm={executeDelete}
+          title="Confirmar Exclusão"
+          message={deleteConfirm.ids.length > 1
+            ? `Tem certeza que deseja excluir ${deleteConfirm.ids.length} lançamento(s)? Esta ação não pode ser desfeita.`
+            : 'Tem certeza que deseja excluir este lançamento? Esta ação não pode ser desfeita.'
+          }
+          confirmText="Sim, Excluir"
+          cancelText="Não"
+          variant="danger"
+        />
+
+        {/* Dialog Pagar Fatura */}
+        <Dialog open={payInvoiceDialog.open} onClose={() => setPayInvoiceDialog({ ...payInvoiceDialog, open: false })} maxWidth="xs" fullWidth>
+          <DialogTitle>Pagar Fatura do Cartão</DialogTitle>
+          <DialogContent>
+            {payError && (
+              <Alert severity="error" sx={{ mb: 2, mt: 1 }}>{payError}</Alert>
             )}
-          </Box>
-        )}
-
-        {activeTab === 'lancamentos' && (
-          <>
-            <Card sx={{ mb: 3 }}>
-              <CardContent>
-                <Typography variant="h6" sx={{ mb: 2, fontWeight: 500 }}>
-                  Filtros
-                </Typography>
-
-                <Grid container spacing={2} alignItems="center" sx={{ mb: 2 }}>
-                  <Grid item xs={12} sm={12} md={8}>
-                    <TextField
-                      fullWidth
-                      size="small"
-                      label="Descrição"
-                      placeholder="Buscar por descrição..."
-                      value={filterDescricao}
-                      onChange={(e) => setFilterDescricao(e.target.value)}
-                      InputProps={{
-                        startAdornment: <Search size={18} style={{ marginRight: 8, color: '#999' }} />,
-                      }}
-                    />
-                  </Grid>
-                  <Grid item xs={12} sm={6} md={4} sx={{ display: 'flex', alignItems: 'center', minWidth: 0, justifyContent: 'flex-end' }}>
-                    <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      Período: <strong>{getPeriodLabel(filterPeriodo)}</strong>
-                      {filterPeriodo === 'personalizado' && periodInicio && periodFim && (
-                        <> ({periodInicio} a {periodFim})</>
-                      )}
-                      {filterPeriodo !== 'personalizado' && filterPeriodo !== 'todo' && periodInicio && periodFim && (
-                        <> ({periodInicio} a {periodFim})</>
-                      )}
-                    </Typography>
-                  </Grid>
-                </Grid>
-
-                <Grid container spacing={2} alignItems="center">
-                  <Grid item xs={12} sm={6} md={3}>
-                    <FormControl fullWidth size="small">
-                      <InputLabel>Tipo</InputLabel>
-                      <Select
-                        value={filterTipo}
-                        label="Tipo"
-                        onChange={(e) => setFilterTipo(e.target.value)}
-                      >
-                        <MenuItem value="todos">Todos</MenuItem>
-                        <MenuItem value="debito">Débito</MenuItem>
-                        <MenuItem value="credito">Crédito</MenuItem>
-                      </Select>
-                    </FormControl>
-                  </Grid>
-                  <Grid item xs={12} sm={6} md={3}>
-                    <FormControl fullWidth size="small">
-                      <InputLabel>Categoria</InputLabel>
-                      <Select
-                        value={filterCategoria}
-                        label="Categoria"
-                        onChange={(e) => setFilterCategoria(e.target.value)}
-                      >
-                        <MenuItem value="todos">Todas</MenuItem>
-                        {categorias.map((c) => (
-                          <MenuItem key={c.id} value={c.id.toString()}>{c.nome}</MenuItem>
-                        ))}
-                      </Select>
-                    </FormControl>
-                  </Grid>
-                  <Grid item xs={12} sm={6} md={3}>
-                    <FormControl fullWidth size="small">
-                      <InputLabel>Centro de Custo</InputLabel>
-                      <Select
-                        value={filterCentroCusto}
-                        label="Centro de Custo"
-                        onChange={(e) => setFilterCentroCusto(e.target.value)}
-                      >
-                        <MenuItem value="todos">Todos</MenuItem>
-                        {centrosCusto.map((c) => (
-                          <MenuItem key={c.id} value={c.id.toString()}>{c.nome}</MenuItem>
-                        ))}
-                      </Select>
-                    </FormControl>
-                  </Grid>
-                  <Grid item xs={12} sm={6} md={3}>
-                    <FormControl fullWidth size="small">
-                      <InputLabel>Período</InputLabel>
-                      <Select
-                        value={filterPeriodo}
-                        label="Período"
-                        onChange={(e) => setFilterPeriodo(e.target.value as PeriodOption)}
-                      >
-                        {periodOptions.map((opt) => (
-                          <MenuItem key={opt.value} value={opt.value}>{opt.label}</MenuItem>
-                        ))}
-                      </Select>
-                    </FormControl>
-                  </Grid>
-
-                  {filterPeriodo === 'personalizado' && (
-                    <>
-                      <Grid item xs={12} sm={6} md={3}>
-                        <TextField
-                          fullWidth
-                          size="small"
-                          label="Data Inicial"
-                          type="date"
-                          value={filterDataInicio}
-                          onChange={(e) => setFilterDataInicio(e.target.value)}
-                          InputLabelProps={{ shrink: true }}
-                          InputProps={{
-                            startAdornment: <Calendar size={18} style={{ marginRight: 8, color: '#999' }} />,
-                          }}
-                        />
-                      </Grid>
-                      <Grid item xs={12} sm={6} md={3}>
-                        <TextField
-                          fullWidth
-                          size="small"
-                          label="Data Final"
-                          type="date"
-                          value={filterDataFim}
-                          onChange={(e) => setFilterDataFim(e.target.value)}
-                          InputLabelProps={{ shrink: true }}
-                          InputProps={{
-                            startAdornment: <Calendar size={18} style={{ marginRight: 8, color: '#999' }} />,
-                          }}
-                        />
-                      </Grid>
-                      <Grid item xs={12} sm={6} md={2}>
-                        <Button
-                          variant="contained"
-                          fullWidth
-                          startIcon={<Filter size={16} />}
-                          onClick={fetchLancamentos}
-                          sx={{ mt: 1.5 }}
-                        >
-                          Filtrar
-                        </Button>
-                      </Grid>
-                    </>
-                  )}
-                </Grid>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardContent>
-                {selectedIds.size > 0 && (
-                  <Box sx={{ mb: 2, p: 2, bgcolor: 'action.hover', borderRadius: 1, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
-                    <Typography variant="body2" color="text.primary" sx={{ fontWeight: 500 }}>
-                      {selectedIds.size} lançamento(s) selecionado(s)
-                    </Typography>
-                    <Button variant="outlined" size="small" startIcon={<Copy size={16} />} onClick={handleBulkDuplicate}>
-                      Duplicar
-                    </Button>
-                    <Button variant="outlined" size="small" color="error" startIcon={<Trash2 size={16} />} onClick={handleBulkDelete}>
-                      Deletar
-                    </Button>
-                    <Button variant="text" size="small" onClick={() => setSelectedIds(new Set())}>
-                      Limpar seleção
-                    </Button>
-                  </Box>
-                )}
-
-                <Typography variant="h6" sx={{ mb: 2, fontWeight: 500 }}>
-                  Lançamentos
-                </Typography>
-                <TableContainer component={Paper} elevation={0} sx={{ overflowX: 'auto', width: '100%' }}>
-                  <Table sx={{ minWidth: 940 }}>
-                    <TableHead>
-                      <TableRow>
-                        <TableCell style={{ width: 48 }}>
-                          <Checkbox
-                            checked={selectedIds.size === filteredLancamentos.length && filteredLancamentos.length > 0}
-                            indeterminate={selectedIds.size > 0 && selectedIds.size < filteredLancamentos.length}
-                            onChange={toggleSelectAll}
-                            size="small"
-                          />
-                        </TableCell>
-                        <TableCell>Data</TableCell>
-                        <TableCell>Tipo</TableCell>
-                        <TableCell>Conta</TableCell>
-                        <TableCell>Descrição</TableCell>
-                        <TableCell>Valor Principal</TableCell>
-                        <TableCell>Juros</TableCell>
-                        <TableCell>Acréscimos</TableCell>
-                        <TableCell>Total</TableCell>
-                        <TableCell>Status</TableCell>
-                        <TableCell align="right">Ações</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {filteredLancamentos.length === 0 ? (
-                        <TableRow>
-                          <TableCell colSpan={11} align="center" sx={{ py: 4 }}>
-                            <Typography color="text.secondary">
-                              {loading ? 'Carregando...' : 'Nenhum lançamento encontrado. Clique em "Novo Lançamento" para criar.'}
-                            </Typography>
-                          </TableCell>
-                        </TableRow>
-                      ) : (
-                        filteredLancamentos.map((lanc) => {
-                          const total = (lanc.valor_principal || 0) + (lanc.juros || 0) + (lanc.acrecimos || 0)
-                          const isSelected = selectedIds.has(lanc.id)
-                          const conta = lanc.conta_id ? contaById.get(lanc.conta_id) : undefined
-                          return (
-                            <TableRow key={lanc.id} selected={isSelected} sx={{ '&:hover': { bgcolor: isSelected ? 'action.selected' : 'action.hover' } }}>
-                              <TableCell style={{ width: 48 }}>
-                                <Checkbox
-                                  checked={isSelected}
-                                  onChange={() => toggleSelection(lanc.id)}
-                                  size="small"
-                                />
-                              </TableCell>
-                              <TableCell>{new Date(lanc.data_lancamento).toLocaleDateString('pt-BR')}</TableCell>
-                              <TableCell>
-                                <Chip
-                                  label={lanc.tipo === 'debito' ? 'Débito' : 'Crédito'}
-                                  size="small"
-                                  color={lanc.tipo === 'debito' ? 'error' : 'success'}
-                                />
-                              </TableCell>
-                              <TableCell>
-                                {conta ? (
-                                  <Chip
-                                    icon={isCartaoTipo(conta.tipo) ? <CreditCard size={12} /> : undefined}
-                                    label={conta.nome}
-                                    size="small"
-                                    variant="outlined"
-                                    color={isCartaoTipo(conta.tipo) ? 'secondary' : 'default'}
-                                  />
-                                ) : '-'}
-                              </TableCell>
-                              <TableCell>{lanc.descricao}</TableCell>
-                              <TableCell>{formatBRL(lanc.valor_principal)}</TableCell>
-                              <TableCell>{formatBRL(lanc.juros || 0)}</TableCell>
-                              <TableCell>{formatBRL(lanc.acrecimos || 0)}</TableCell>
-                              <TableCell sx={{ fontWeight: 600, color: lanc.tipo === 'debito' ? 'error.main' : 'success.main' }}>
-                                {formatBRL(total)}
-                              </TableCell>
-                              <TableCell>
-                                <Chip
-                                  label={lanc.status}
-                                  size="small"
-                                  color={lanc.status === 'pago' ? 'success' : lanc.status === 'vencido' ? 'error' : lanc.status === 'cancelado' ? 'default' : 'warning'}
-                                />
-                              </TableCell>
-                              <TableCell align="right">
-                                <IconButton size="small" onClick={() => handleEdit(lanc)} edge="end" aria-label="Editar">
-                                  <Edit size={18} />
-                                </IconButton>
-                              </TableCell>
-                            </TableRow>
-                          )
-                        })
-                      )}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              </CardContent>
-            </Card>
-          </>
-        )}
-      </Box>
-
-      {/* Confirm Delete Dialog */}
-      <ConfirmDialog
-        open={deleteConfirm.open}
-        onClose={closeDeleteConfirm}
-        onConfirm={executeDelete}
-        title="Confirmar Exclusão"
-        message={deleteConfirm.ids.length > 1
-          ? `Tem certeza que deseja excluir ${deleteConfirm.ids.length} lançamento(s)? Esta ação não pode ser desfeita.`
-          : 'Tem certeza que deseja excluir este lançamento? Esta ação não pode ser desfeita.'
-        }
-        confirmText="Sim, Excluir"
-        cancelText="Não"
-        variant="danger"
-      />
-
-      {/* Dialog Pagar Fatura */}
-      <Dialog open={payInvoiceDialog.open} onClose={() => setPayInvoiceDialog({ ...payInvoiceDialog, open: false })} maxWidth="xs" fullWidth>
-        <DialogTitle>Pagar Fatura do Cartão</DialogTitle>
-        <DialogContent>
-          {payError && (
-            <Alert severity="error" sx={{ mb: 2, mt: 1 }}>{payError}</Alert>
-          )}
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
-            <Alert severity="info">
-              Quitar <strong>{payInvoiceDialog.ids.length}</strong> lançamento(s) de <strong>{payInvoiceDialog.cartaoNome}</strong> ({payInvoiceDialog.faturaMes}) no total de <strong>{formatBRL(payInvoiceDialog.total)}</strong>.
-            </Alert>
-            <FormControl fullWidth size="small">
-              <InputLabel>Conta Bancária Pagadora</InputLabel>
-              <Select
-                value={payContaBancariaId}
-                label="Conta Bancária Pagadora"
-                onChange={(e) => setPayContaBancariaId(e.target.value)}
-              >
-                {contasBancarias.map((cb) => (
-                  <MenuItem key={cb.id} value={cb.id.toString()}>{cb.nome}</MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            <TextField
-              fullWidth
-              size="small"
-              label="Data do Pagamento"
-              type="date"
-              value={payDataPagamento}
-              onChange={(e) => setPayDataPagamento(e.target.value)}
-              InputLabelProps={{ shrink: true }}
-            />
-          </Box>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setPayInvoiceDialog({ ...payInvoiceDialog, open: false })}>Cancelar</Button>
-          <Button variant="contained" color="success" onClick={handleConfirmPayInvoice}>
-            Confirmar Pagamento
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* Dialog for new/edit lancamento */}
-      <Dialog open={openDialog} onClose={() => setOpenDialog(false)} maxWidth="md" fullWidth>
-        <DialogTitle>{editingId ? 'Editar Lançamento' : 'Novo Lançamento'}</DialogTitle>
-        <DialogContent>
-          {saveError && (
-            <Alert severity="error" sx={{ mb: 2 }} onClose={() => setSaveError(null)}>
-              <AlertTitle>Erro ao salvar</AlertTitle>
-              {saveError}
-            </Alert>
-          )}
-          {isFormCartao && selectedFormConta && (() => {
-            const limiteTotal = Number(selectedFormConta.limite_cartao || 0)
-            const utilizado = limiteUtilizadoPorCartao.get(selectedFormConta.id) || 0
-            const disponivel = Math.max(0, limiteTotal - utilizado)
-            const valorNovo = parseFloat(formData.valor_principal) || 0
-            const excedeu = !editingId && limiteTotal > 0 && valorNovo > disponivel
-            return (
-              <Alert severity={excedeu ? 'warning' : 'info'} sx={{ mb: 2, mt: 1 }}>
-                <strong>Cartão selecionado ({selectedFormConta.nome}):</strong>{' '}
-                Limite disponível: <strong>{formatBRL(disponivel)}</strong> de {formatBRL(limiteTotal)}
-                {selectedFormConta.dia_vencimento ? ` · Vencimento dia ${selectedFormConta.dia_vencimento}` : ''}.
-                {excedeu && ' Atenção: o valor informado excede o limite disponível!'}
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
+              <Alert severity="info">
+                Quitar <strong>{payInvoiceDialog.ids.length}</strong> lançamento(s) de <strong>{payInvoiceDialog.cartaoNome}</strong> ({payInvoiceDialog.faturaMes}) no total de <strong>{formatBRL(payInvoiceDialog.total)}</strong>.
               </Alert>
-            )
-          })()}
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
-            <Grid container spacing={2}>
-              <Grid item xs={12} sm={6}>
-                <FormControl fullWidth size="small">
-                  <InputLabel>Tipo</InputLabel>
-                  <Select
-                    value={formData.tipo}
-                    label="Tipo"
-                    onChange={(e) => setFormData({ ...formData, tipo: e.target.value })}
-                  >
-                    <MenuItem value="debito">Débito</MenuItem>
-                    <MenuItem value="credito">Crédito</MenuItem>
-                  </Select>
-                </FormControl>
-              </Grid>
-              <Grid item xs={12} sm={6}>
-                <FormControl fullWidth size="small">
-                  <InputLabel>Conta (Bancária / Cartão)</InputLabel>
-                  <Select
-                    value={formData.conta_id}
-                    label="Conta (Bancária / Cartão)"
-                    onChange={(e) => handleContaChange(e.target.value)}
-                  >
-                    <MenuItem value="">Nenhuma</MenuItem>
-                    {contas.map((c) => (
-                      <MenuItem key={c.id} value={c.id.toString()}>
-                        {c.nome} {isCartaoTipo(c.tipo) ? '(Cartão)' : '(Bancária)'}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-              </Grid>
-              <Grid item xs={12}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  label="Descrição da Conta"
-                  value={formData.descricao}
-                  onChange={(e) => setFormData({ ...formData, descricao: e.target.value })}
-                  required
-                />
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <FormControl fullWidth size="small">
-                  <InputLabel>Categoria</InputLabel>
-                  <Select
-                    value={formData.categoria_id}
-                    label="Categoria"
-                    onChange={(e) => setFormData({ ...formData, categoria_id: e.target.value })}
-                  >
-                    <MenuItem value="">Nenhuma</MenuItem>
-                    {categorias.map((c) => (
-                      <MenuItem key={c.id} value={c.id.toString()}>{c.nome}</MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <FormControl fullWidth size="small">
-                  <InputLabel>Forma de Pagamento</InputLabel>
-                  <Select
-                    value={formData.forma_pagamento_id}
-                    label="Forma de Pagamento"
-                    onChange={(e) => setFormData({ ...formData, forma_pagamento_id: e.target.value })}
-                  >
-                    <MenuItem value="">Nenhuma</MenuItem>
-                    {formasPagamento.map((f) => (
-                      <MenuItem key={f.id} value={f.id.toString()}>{f.nome}</MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <FormControl fullWidth size="small">
-                  <InputLabel>Centro de Custo</InputLabel>
-                  <Select
-                    value={formData.centro_custo_id}
-                    label="Centro de Custo"
-                    onChange={(e) => setFormData({ ...formData, centro_custo_id: e.target.value })}
-                  >
-                    <MenuItem value="">Nenhum</MenuItem>
-                    {centrosCusto.map((c) => (
-                      <MenuItem key={c.id} value={c.id.toString()}>{c.nome}</MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <FormControl fullWidth size="small">
-                  <InputLabel>Cliente/Fornecedor</InputLabel>
-                  <Select
-                    value={formData.cliente_id}
-                    label="Cliente/Fornecedor"
-                    onChange={(e) => setFormData({ ...formData, cliente_id: e.target.value })}
-                  >
-                    <MenuItem value="">Nenhum</MenuItem>
-                    {clientes.map((c) => (
-                      <MenuItem key={c.id} value={c.id.toString()}>{c.nome} (Cliente)</MenuItem>
-                    ))}
-                    {fornecedores.map((f) => (
-                      <MenuItem key={f.id} value={f.id.toString()}>{f.nome} (Fornecedor)</MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <FormControl fullWidth size="small">
-                  <InputLabel>Status</InputLabel>
-                  <Select
-                    value={formData.status}
-                    label="Status"
-                    onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                  >
-                    <MenuItem value="pendente">Pendente</MenuItem>
-                    <MenuItem value="pago">Pago</MenuItem>
-                    <MenuItem value="vencido">Vencido</MenuItem>
-                    <MenuItem value="cancelado">Cancelado</MenuItem>
-                  </Select>
-                </FormControl>
-              </Grid>
-              {!editingId && (
-                <Grid item xs={12} sm={4}>
+              <FormControl fullWidth size="small">
+                <InputLabel>Conta Bancária Pagadora</InputLabel>
+                <Select
+                  value={payContaBancariaId}
+                  label="Conta Bancária Pagadora"
+                  onChange={(e) => setPayContaBancariaId(e.target.value)}
+                >
+                  {contasBancarias.map((cb) => (
+                    <MenuItem key={cb.id} value={cb.id.toString()}>{cb.nome}</MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              <TextField
+                fullWidth
+                size="small"
+                label="Data do Pagamento"
+                type="date"
+                value={payDataPagamento}
+                onChange={(e) => setPayDataPagamento(e.target.value)}
+                InputLabelProps={{ shrink: true }}
+              />
+            </Box>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setPayInvoiceDialog({ ...payInvoiceDialog, open: false })}>Cancelar</Button>
+            <Button variant="contained" color="success" onClick={handleConfirmPayInvoice}>
+              Confirmar Pagamento
+            </Button>
+          </DialogActions>
+        </Dialog>
+
+        {/* Dialog for new/edit lancamento */}
+        <Dialog open={openDialog} onClose={() => setOpenDialog(false)} maxWidth="md" fullWidth>
+          <DialogTitle>{editingId ? 'Editar Lançamento' : 'Novo Lançamento'}</DialogTitle>
+          <DialogContent>
+            {saveError && (
+              <Alert severity="error" sx={{ mb: 2 }} onClose={() => setSaveError(null)}>
+                <AlertTitle>Erro ao salvar</AlertTitle>
+                {saveError}
+              </Alert>
+            )}
+            {isFormCartao && selectedFormConta && (() => {
+              const limiteTotal = Number(selectedFormConta.limite_cartao || 0)
+              const utilizado = limiteUtilizadoPorCartao.get(selectedFormConta.id) || 0
+              const disponivel = Math.max(0, limiteTotal - utilizado)
+              const valorNovo = parseFloat(formData.valor_principal) || 0
+              const excedeu = !editingId && limiteTotal > 0 && valorNovo > disponivel
+              return (
+                <Alert severity={excedeu ? 'warning' : 'info'} sx={{ mb: 2, mt: 1 }}>
+                  <strong>Cartão selecionado ({selectedFormConta.nome}):</strong>{' '}
+                  Limite disponível: <strong>{formatBRL(disponivel)}</strong> de {formatBRL(limiteTotal)}
+                  {selectedFormConta.dia_vencimento ? ` · Vencimento dia ${selectedFormConta.dia_vencimento}` : ''}.
+                  {excedeu && ' Atenção: o valor informado excede o limite disponível!'}
+                </Alert>
+              )
+            })()}
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
+              <Grid container spacing={2}>
+                <Grid item xs={12} sm={6}>
                   <FormControl fullWidth size="small">
-                    <InputLabel>Número de parcelas</InputLabel>
+                    <InputLabel>Tipo</InputLabel>
                     <Select
-                      value={formData.parcelas_select}
-                      label="Número de parcelas"
-                      onChange={(e) => {
-                        const selected = String(e.target.value)
-                        setFormData((prev) => ({
-                          ...prev,
-                          parcelas_select: selected,
-                          total_parcelas: selected === 'personalizado'
-                            ? (Number(prev.total_parcelas) > 1 ? prev.total_parcelas : '7')
-                            : selected,
-                        }))
-                      }}
+                      value={formData.tipo}
+                      label="Tipo"
+                      onChange={(e) => setFormData({ ...formData, tipo: e.target.value })}
                     >
-                      {[1, 2, 3, 4, 5, 6, 10, 12].map((count) => (
-                        <MenuItem key={count} value={String(count)}>
-                          {count === 1 ? '1x (à vista)' : `${count}x`}
-                        </MenuItem>
-                      ))}
-                      <MenuItem value="personalizado">Personalizado (1 a 12x)</MenuItem>
+                      <MenuItem value="debito">Débito</MenuItem>
+                      <MenuItem value="credito">Crédito</MenuItem>
                     </Select>
                   </FormControl>
                 </Grid>
-              )}
-              {!editingId && formData.parcelas_select === 'personalizado' && (
+                <Grid item xs={12} sm={6}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel>Conta (Bancária / Cartão)</InputLabel>
+                    <Select
+                      value={formData.conta_id}
+                      label="Conta (Bancária / Cartão)"
+                      onChange={(e) => handleContaChange(e.target.value)}
+                    >
+                      <MenuItem value="">Nenhuma</MenuItem>
+                      {contas.map((c) => (
+                        <MenuItem key={c.id} value={c.id.toString()}>
+                          {c.nome} {isCartaoTipo(c.tipo) ? '(Cartão)' : '(Bancária)'}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Grid>
+                <Grid item xs={12}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Descrição da Conta"
+                    value={formData.descricao}
+                    onChange={(e) => setFormData({ ...formData, descricao: e.target.value })}
+                    required
+                  />
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel>Categoria</InputLabel>
+                    <Select
+                      value={formData.categoria_id}
+                      label="Categoria"
+                      onChange={(e) => setFormData({ ...formData, categoria_id: e.target.value })}
+                    >
+                      <MenuItem value="">Nenhuma</MenuItem>
+                      {categorias.map((c) => (
+                        <MenuItem key={c.id} value={c.id.toString()}>{c.nome}</MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel>Forma de Pagamento</InputLabel>
+                    <Select
+                      value={formData.forma_pagamento_id}
+                      label="Forma de Pagamento"
+                      onChange={(e) => setFormData({ ...formData, forma_pagamento_id: e.target.value })}
+                    >
+                      <MenuItem value="">Nenhuma</MenuItem>
+                      {formasPagamento.map((f) => (
+                        <MenuItem key={f.id} value={f.id.toString()}>{f.nome}</MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel>Centro de Custo</InputLabel>
+                    <Select
+                      value={formData.centro_custo_id}
+                      label="Centro de Custo"
+                      onChange={(e) => setFormData({ ...formData, centro_custo_id: e.target.value })}
+                    >
+                      <MenuItem value="">Nenhum</MenuItem>
+                      {centrosCusto.map((c) => (
+                        <MenuItem key={c.id} value={c.id.toString()}>{c.nome}</MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel>Cliente/Fornecedor</InputLabel>
+                    <Select
+                      value={formData.cliente_id}
+                      label="Cliente/Fornecedor"
+                      onChange={(e) => setFormData({ ...formData, cliente_id: e.target.value })}
+                    >
+                      <MenuItem value="">Nenhum</MenuItem>
+                      {clientes.map((c) => (
+                        <MenuItem key={c.id} value={c.id.toString()}>{c.nome} (Cliente)</MenuItem>
+                      ))}
+                      {fornecedores.map((f) => (
+                        <MenuItem key={f.id} value={f.id.toString()}>{f.nome} (Fornecedor)</MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel>Status</InputLabel>
+                    <Select
+                      value={formData.status}
+                      label="Status"
+                      onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                    >
+                      <MenuItem value="pendente">Pendente</MenuItem>
+                      <MenuItem value="pago">Pago</MenuItem>
+                      <MenuItem value="vencido">Vencido</MenuItem>
+                      <MenuItem value="cancelado">Cancelado</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Grid>
+                {!editingId && (
+                  <Grid item xs={12} sm={4}>
+                    <FormControl fullWidth size="small">
+                      <InputLabel>Número de parcelas</InputLabel>
+                      <Select
+                        value={formData.parcelas_select}
+                        label="Número de parcelas"
+                        onChange={(e) => {
+                          const selected = String(e.target.value)
+                          setFormData((prev) => ({
+                            ...prev,
+                            parcelas_select: selected,
+                            total_parcelas: selected === 'personalizado'
+                              ? (Number(prev.total_parcelas) > 1 ? prev.total_parcelas : '7')
+                              : selected,
+                          }))
+                        }}
+                      >
+                        {[1, 2, 3, 4, 5, 6, 10, 12].map((count) => (
+                          <MenuItem key={count} value={String(count)}>
+                            {count === 1 ? '1x (à vista)' : `${count}x`}
+                          </MenuItem>
+                        ))}
+                        <MenuItem value="personalizado">Personalizado (1 a 12x)</MenuItem>
+                      </Select>
+                    </FormControl>
+                  </Grid>
+                )}
+                {!editingId && formData.parcelas_select === 'personalizado' && (
+                  <Grid item xs={12} sm={4}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      type="number"
+                      label="Quantidade de parcelas"
+                      value={formData.total_parcelas}
+                      inputProps={{ min: 1, max: 12, step: 1 }}
+                      error={!Number.isInteger(installmentCount) || installmentCount < 1 || installmentCount > 12}
+                      helperText="Escolha um número inteiro entre 1 e 12."
+                      onChange={(e) => setFormData((prev) => ({ ...prev, total_parcelas: e.target.value }))}
+                    />
+                  </Grid>
+                )}
+                {!editingId && isFormCartao && (
+                  <Grid item xs={12}>
+                    <Typography variant="body2" color="text.secondary">
+                      Vencimento do cartão: dia {selectedFormConta?.dia_vencimento || 'não informado'}
+                      {selectedFormConta?.dia_fechamento ? ` · fechamento no dia ${selectedFormConta.dia_fechamento}` : ''}
+                    </Typography>
+                  </Grid>
+                )}
+                {!editingId && installmentCount > 1 && installmentSchedule.length > 0 && (
+                  <Grid item xs={12}>
+                    <Alert severity="info">
+                      <AlertTitle>
+                        Parcelamento em {installmentSchedule.length}x de {formatBRL(installmentSchedule[0].amount)}
+                      </AlertTitle>
+                      <Typography variant="body2">
+                        Total: {formatBRL(Number(formData.valor_principal))}. As datas e valores abaixo serão gravados:
+                      </Typography>
+                      <Box sx={{ mt: 1, display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                        {installmentSchedule.map((installment) => (
+                          <Chip
+                            key={installment.number}
+                            size="small"
+                            variant="outlined"
+                            label={`${installment.number}/${installmentSchedule.length}: ${formatBRL(installment.amount)} · ${new Date(`${installment.dueDate}T00:00:00`).toLocaleDateString('pt-BR')}`}
+                          />
+                        ))}
+                      </Box>
+                    </Alert>
+                  </Grid>
+                )}
                 <Grid item xs={12} sm={4}>
                   <TextField
                     fullWidth
                     size="small"
+                    label={!editingId && isFormCartao && Number(formData.total_parcelas) > 1 ? 'Valor Total da Compra' : 'Valor Principal'}
                     type="number"
-                    label="Quantidade de parcelas"
-                    value={formData.total_parcelas}
-                    inputProps={{ min: 1, max: 12, step: 1 }}
-                    error={!Number.isInteger(installmentCount) || installmentCount < 1 || installmentCount > 12}
-                    helperText="Escolha um número inteiro entre 1 e 12."
-                    onChange={(e) => setFormData((prev) => ({ ...prev, total_parcelas: e.target.value }))}
+                    value={formData.valor_principal}
+                    onChange={(e) => setFormData({ ...formData, valor_principal: e.target.value })}
+                    required
                   />
                 </Grid>
-              )}
-              {!editingId && isFormCartao && (
-                <Grid item xs={12}>
-                  <Typography variant="body2" color="text.secondary">
-                    Vencimento do cartão: dia {selectedFormConta?.dia_vencimento || 'não informado'}
-                    {selectedFormConta?.dia_fechamento ? ` · fechamento no dia ${selectedFormConta.dia_fechamento}` : ''}
-                  </Typography>
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Juros"
+                    type="number"
+                    value={formData.juros}
+                    onChange={(e) => setFormData({ ...formData, juros: e.target.value })}
+                  />
                 </Grid>
-              )}
-              {!editingId && installmentCount > 1 && installmentSchedule.length > 0 && (
-                <Grid item xs={12}>
-                  <Alert severity="info">
-                    <AlertTitle>
-                      Parcelamento em {installmentSchedule.length}x de {formatBRL(installmentSchedule[0].amount)}
-                    </AlertTitle>
-                    <Typography variant="body2">
-                      Total: {formatBRL(Number(formData.valor_principal))}. As datas e valores abaixo serão gravados:
-                    </Typography>
-                    <Box sx={{ mt: 1, display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                      {installmentSchedule.map((installment) => (
-                        <Chip
-                          key={installment.number}
-                          size="small"
-                          variant="outlined"
-                          label={`${installment.number}/${installmentSchedule.length}: ${formatBRL(installment.amount)} · ${new Date(`${installment.dueDate}T00:00:00`).toLocaleDateString('pt-BR')}`}
-                        />
-                      ))}
-                    </Box>
-                  </Alert>
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Acréscimos"
+                    type="number"
+                    value={formData.acrecimos}
+                    onChange={(e) => setFormData({ ...formData, acrecimos: e.target.value })}
+                  />
                 </Grid>
-              )}
-              <Grid item xs={12} sm={4}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  label={!editingId && isFormCartao && Number(formData.total_parcelas) > 1 ? 'Valor Total da Compra' : 'Valor Principal'}
-                  type="number"
-                  value={formData.valor_principal}
-                  onChange={(e) => setFormData({ ...formData, valor_principal: e.target.value })}
-                  required
-                />
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Data de Lançamento"
+                    type="date"
+                    value={formData.data_lancamento}
+                    onChange={(e) => {
+                      const novaData = e.target.value
+                      setFormData((prev) => ({
+                        ...prev,
+                        data_lancamento: novaData,
+                        data_vencimento:
+                          isFormCartao && selectedFormConta
+                            ? calcularVencimentoFatura(novaData, selectedFormConta.dia_vencimento, selectedFormConta.dia_fechamento)
+                            : novaData,
+                      }))
+                    }}
+                    InputLabelProps={{ shrink: true }}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Data de Vencimento"
+                    type="date"
+                    value={formData.data_vencimento}
+                    onChange={(e) => setFormData({ ...formData, data_vencimento: e.target.value })}
+                    InputLabelProps={{ shrink: true }}
+                  />
+                </Grid>
+                <Grid item xs={12} sm={4}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Data de Pagamento"
+                    type="date"
+                    value={formData.data_pagamento}
+                    onChange={(e) => setFormData({ ...formData, data_pagamento: e.target.value })}
+                    InputLabelProps={{ shrink: true }}
+                  />
+                </Grid>
+                <Grid item xs={12}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Observação"
+                    multiline
+                    rows={3}
+                    value={formData.observacao}
+                    onChange={(e) => setFormData({ ...formData, observacao: e.target.value })}
+                  />
+                </Grid>
               </Grid>
-              <Grid item xs={12} sm={4}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  label="Juros"
-                  type="number"
-                  value={formData.juros}
-                  onChange={(e) => setFormData({ ...formData, juros: e.target.value })}
-                />
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  label="Acréscimos"
-                  type="number"
-                  value={formData.acrecimos}
-                  onChange={(e) => setFormData({ ...formData, acrecimos: e.target.value })}
-                />
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  label="Data de Lançamento"
-                  type="date"
-                  value={formData.data_lancamento}
-                  onChange={(e) => {
-                    const novaData = e.target.value
-                    setFormData((prev) => ({
-                      ...prev,
-                      data_lancamento: novaData,
-                      data_vencimento:
-                        isFormCartao && selectedFormConta
-                          ? calcularVencimentoFatura(novaData, selectedFormConta.dia_vencimento, selectedFormConta.dia_fechamento)
-                          : novaData,
-                    }))
-                  }}
-                  InputLabelProps={{ shrink: true }}
-                />
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  label="Data de Vencimento"
-                  type="date"
-                  value={formData.data_vencimento}
-                  onChange={(e) => setFormData({ ...formData, data_vencimento: e.target.value })}
-                  InputLabelProps={{ shrink: true }}
-                />
-              </Grid>
-              <Grid item xs={12} sm={4}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  label="Data de Pagamento"
-                  type="date"
-                  value={formData.data_pagamento}
-                  onChange={(e) => setFormData({ ...formData, data_pagamento: e.target.value })}
-                  InputLabelProps={{ shrink: true }}
-                />
-              </Grid>
-              <Grid item xs={12}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  label="Observação"
-                  multiline
-                  rows={3}
-                  value={formData.observacao}
-                  onChange={(e) => setFormData({ ...formData, observacao: e.target.value })}
-                />
-              </Grid>
-            </Grid>
+            </Box>
+          </DialogContent>
+          <Box sx={{ px: 3, pb: 2 }}>
+            <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 500 }}>
+              Anexos
+            </Typography>
+            <FileUpload
+              files={uploadedFiles}
+              onFilesChange={setUploadedFiles}
+              uploadedUrls={uploadedUrls}
+              onUploadedUrlsChange={setUploadedUrls}
+            />
           </Box>
-        </DialogContent>
-        <Box sx={{ px: 3, pb: 2 }}>
-          <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 500 }}>
-            Anexos
-          </Typography>
-          <FileUpload
-            files={uploadedFiles}
-            onFilesChange={setUploadedFiles}
-            uploadedUrls={uploadedUrls}
-            onUploadedUrlsChange={setUploadedUrls}
-          />
-        </Box>
-        <DialogActions>
-          <Button onClick={() => { setOpenDialog(false); setEditingId(null); resetForm() }}>Cancelar</Button>
-          <Button variant="contained" onClick={handleCreate}>
-            {editingId ? 'Atualizar' : 'Salvar'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+          <DialogActions>
+            <Button onClick={() => { setOpenDialog(false); setEditingId(null); resetForm() }}>Cancelar</Button>
+            <Button variant="contained" onClick={handleCreate}>
+              {editingId ? 'Atualizar' : 'Salvar'}
+            </Button>
+          </DialogActions>
+        </Dialog>
+      </ModuleGuard>
     </AppShell>
   )
 }

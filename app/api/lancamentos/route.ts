@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic'
 import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
 import { buildInstallmentSchedule } from '../../lib/installments'
+import { requirePermission } from '../../lib/server-permissions'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL || '',
@@ -47,6 +48,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const permission = await requirePermission(request, 'financeiro', 'criar')
+  if (!permission.allowed) return permission.response
+
   try {
     const body = await request.json()
     const rawTotalParcelas = body.total_parcelas ?? 1
@@ -134,6 +138,9 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const permission = await requirePermission(request, 'financeiro', 'editar')
+  if (!permission.allowed) return permission.response
+
   try {
     const body = await request.json()
     const {
@@ -248,6 +255,9 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const permission = await requirePermission(request, 'financeiro', 'deletar')
+  if (!permission.allowed) return permission.response
+
   try {
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')

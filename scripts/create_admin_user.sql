@@ -51,11 +51,11 @@ BEGIN
   SELECT id INTO v_user_id FROM usuarios WHERE id = v_auth_id;
   
   -- 4. Inserir/atualizar permissões de administrador para todos os módulos
-  INSERT INTO permissoes (usuario_id, modulo, criar, alterar, deletar, visualizar)
+  INSERT INTO permissoes (usuario_id, modulo, criar, editar, deletar, visualizar, exportar)
   SELECT 
     v_user_id,
     m.modulo,
-    true, true, true, true
+    true, true, true, true, true
   FROM (
     VALUES 
       ('dashboard'),
@@ -69,9 +69,10 @@ BEGIN
   ) AS m(modulo)
   ON CONFLICT (usuario_id, modulo) DO UPDATE SET
     criar = true,
-    alterar = true,
+    editar = true,
     deletar = true,
-    visualizar = true;
+    visualizar = true,
+    exportar = true;
     
   RAISE NOTICE 'Usuário admin@trench.com configurado com ID: %, Auth ID: %, Empresa: %', v_user_id, v_auth_id, v_empresa_id;
 END $$;

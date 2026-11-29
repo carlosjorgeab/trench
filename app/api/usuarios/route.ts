@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
 
     let query = supabase
       .from('usuarios')
-      .select('*, empresas(nome)')
+      .select('*')
 
     if (id) query = (query as any).eq('id', id)
     if (empresaId) query = (query as any).eq('empresa_id', empresaId)
@@ -24,13 +24,14 @@ export async function GET(request: NextRequest) {
     if (error) throw error
 
     const normalizedUsers = await Promise.all((users || []).map(async (user: any) => {
-      const { data: links } = await supabase
+      const { data: links, error: linksError } = await supabase
         .from('usuario_empresas')
         .select('empresa_id, principal, ativo')
         .eq('usuario_id', user.id)
         .eq('ativo', true)
 
-      const companyIds = (links || []).map((link) => link.empresa_id)
+      const usableLinks = linksError ? [] : (links || [])
+      const companyIds = usableLinks.map((link) => link.empresa_id)
       let companies: Array<{ id: number; nome: string; principal: boolean }> = []
 
       if (companyIds.length) {
@@ -41,19 +42,37 @@ export async function GET(request: NextRequest) {
           .eq('ativo', true)
 
         companies = (linkedCompanies || []).map((company) => {
-          const link = (links || []).find((item) => item.empresa_id === company.id)
+          const link = usableLinks.find((item) => item.empresa_id === company.id)
           return { id: company.id, nome: company.nome, principal: link?.principal === true }
         })
       } else if (user.empresa_id) {
-        companies = [{ id: user.empresa_id, nome: user.empresas?.nome || 'Empresa', principal: true }]
+        const { data: fallbackCompany } = await supabase
+          .from('empresas')
+          .select('id, nome')
+          .eq('id', user.empresa_id)
+          .maybeSingle()
+
+        companies = [{
+          id: user.empresa_id,
+          nome: fallbackCompany?.nome || 'Empresa',
+          principal: true,
+        }]
       }
 
-      return { ...user, empresas_vinculadas: companies }
+      return {
+        ...user,
+        empresa_nome: companies.find((company) => company.principal)?.nome || companies[0]?.nome || null,
+        empresas_vinculadas: companies,
+      }
     }))
 
     return NextResponse.json({ success: true, data: normalizedUsers })
-  } catch {
-    return NextResponse.json({ success: false, error: 'Erro ao buscar usuários' }, { status: 500 })
+  } catch (error: any) {
+    console.error('Erro ao buscar usuários:', error)
+    return NextResponse.json(
+      { success: false, error: 'Erro ao buscar usuários', details: error?.message || String(error) },
+      { status: 500 }
+    )
   }
 }
 

@@ -7,6 +7,7 @@ import { ThemeProvider } from './lib/theme-context'
 import { AppThemeProvider } from './lib/app-theme-provider'
 import { UserProvider } from './lib/user-context'
 import { SingleSessionProvider } from './lib/single-session-provider'
+import { PermissionProvider } from './lib/permissions-context'
 import './globals.css'
 
 interface RootLayoutProps {
@@ -31,9 +32,11 @@ export default function RootLayout({ children }: RootLayoutProps) {
             <AppThemeProvider>
               <SupabaseProvider>
                 <UserProvider>
-                  <SingleSessionProvider>
-                    {children}
-                  </SingleSessionProvider>
+                  <PermissionProvider>
+                    <SingleSessionProvider>
+                      {children}
+                    </SingleSessionProvider>
+                  </PermissionProvider>
                 </UserProvider>
               </SupabaseProvider>
             </AppThemeProvider>

@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useSupabase } from '../lib/supabase-context'
 import { useAppUser } from '../lib/user-context'
 import { useThemeConfig } from '../lib/theme-config-context'
+import { usePermissions } from '../lib/permissions-context'
 import {
   Box,
   Drawer,
@@ -84,6 +85,7 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
   const { supabase, refreshUser, user } = useSupabase()
   const { appUser, switchCompany } = useAppUser()
   const { config, setMode } = useThemeConfig()
+  const { can } = usePermissions()
   const theme = useTheme()
 
   // State for collapsible 'Cadastros' group
@@ -242,7 +244,8 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
               color={item.badgeColor || 'default'}
               sx={{ height: 20, fontSize: '0.7rem', fontWeight: 600 }}
             />
-          )}
+          )
+          }
         </ListItemButton>
       </ListItem>
     )
@@ -405,7 +408,7 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
           Visão Geral
         </Typography>
         <List disablePadding sx={{ mb: 1.5 }}>
-          {primaryNavItems.map((item) => renderNavItem(item))}
+          {primaryNavItems.filter((item) => item.href === '/dashboard' ? can('dashboard', 'visualizar') : true).map((item) => renderNavItem(item))}
         </List>
 
         <Divider sx={{ my: 1, opacity: 0.6 }} />
@@ -427,7 +430,12 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
           Financeiro & Operações
         </Typography>
         <List disablePadding sx={{ mb: 1.5 }}>
-          {financialNavItems.map((item) => renderNavItem(item))}
+          {financialNavItems.filter((item) => {
+            if (item.href === '/financeiro') return can('financeiro', 'visualizar')
+            if (item.href === '/prestacao') return can('prestacao', 'visualizar')
+            if (item.href === '/cotacao') return can('cotacao', 'visualizar')
+            return true
+          }).map((item) => renderNavItem(item))}
         </List>
 
         <Divider sx={{ my: 1, opacity: 0.6 }} />
@@ -493,7 +501,7 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
 
           <Collapse in={cadastrosOpen} timeout="auto" unmountOnExit>
             <List disablePadding component="div">
-              {cadastrosSubItems.map((item) => renderNavItem(item, true))}
+              {can('cadastros', 'visualizar') && cadastrosSubItems.map((item) => renderNavItem(item, true))}
             </List>
           </Collapse>
         </Box>
@@ -517,7 +525,7 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
           Administração
         </Typography>
         <List disablePadding>
-          {adminNavItems.map((item) => renderNavItem(item))}
+          {adminNavItems.filter((item) => item.href === '/acesso' ? can('acesso', 'visualizar') : can('configuracao', 'visualizar')).map((item) => renderNavItem(item))}
         </List>
       </Box>
 

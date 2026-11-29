@@ -14,15 +14,43 @@ export async function GET(request: NextRequest) {
 
     let query = supabase
       .from('solicitacoes_empresa')
-      .select('*, empresas(nome)')
+      .select('*')
 
     if (status) query = (query as any).eq('status', status)
 
-    const { data, error } = await query.order('created_at', { ascending: false })
+    const { data: requests, error } = await query.order('created_at', { ascending: false })
     if (error) throw error
+
+    const companyIds = [...new Set((requests || [])
+      .map((request) => request.empresa_id)
+      .filter((companyId): companyId is number => Number.isInteger(companyId) && companyId > 0))]
+
+    const companyNames = new Map<number, string>()
+    if (companyIds.length) {
+      const { data: companies } = await supabase
+        .from('empresas')
+        .select('id, nome')
+        .in('id', companyIds)
+
+      for (const company of companies || []) {
+        companyNames.set(company.id, company.nome)
+      }
+    }
+
+    const data = (requests || []).map((request) => ({
+      ...request,
+      empresas: request.empresa_id
+        ? { nome: companyNames.get(request.empresa_id) || null }
+        : null,
+    }))
+
     return NextResponse.json({ success: true, data })
-  } catch {
-    return NextResponse.json({ success: false, error: 'Erro ao buscar solicitações' }, { status: 500 })
+  } catch (error: any) {
+    console.error('Erro ao buscar solicitações de empresa:', error)
+    return NextResponse.json(
+      { success: false, error: 'Erro ao buscar solicitações', details: error?.message || String(error) },
+      { status: 500 }
+    )
   }
 }
 
@@ -47,50 +75,81 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   try {
     const body = await request.json()
-    const { id, status, observacao_admin } = body
+    const { id, status, observacao_admin, aprovado_por } = body
 
-    const { data, error } = await supabase
+    if (!id || !['aprovado', 'rejeitado'].includes(status)) {
+      return NextResponse.json(
+        { success: false, error: 'Informe uma solicitação e um status válido.' },
+        { status: 400 }
+      )
+    }
+
+    if (aprovado_por) {
+      const { data: reviewer, error: reviewerError } = await supabase
+        .from('usuarios')
+        .select('id, perfil, ativo')
+        .eq('id', aprovado_por)
+        .eq('ativo', true)
+        .maybeSingle()
+
+      if (reviewerError) throw reviewerError
+
+      const isAdmin = reviewer?.perfil === 'admin_sistema' || reviewer?.perfil === 'admin' || reviewer?.perfil === 'admin_empresa'
+      if (!isAdmin) {
+        return NextResponse.json(
+          { success: false, error: 'Somente administradores podem aprovar ou rejeitar solicitações.' },
+          { status: 403 }
+        )
+      }
+    }
+
+    const { data: existingRequests, error: existingError } = await supabase
       .from('solicitacoes_empresa')
-      .update({ status, observacao_admin, updated_at: new Date().toISOString() })
+      .select('*')
       .eq('id', id)
-      .select()
+      .limit(1)
 
-    if (error) throw error
+    if (existingError) throw existingError
+    if (!existingRequests?.length) {
+      return NextResponse.json(
+        { success: false, error: 'Solicitação não encontrada.' },
+        { status: 404 }
+      )
+    }
 
-    // Se aprovado, verificar se já existe empresa com mesmo CNPJ ou email
-    if (status === 'aprovado' && data[0]) {
-      const sol = data[0]
-      let empresaId: number | null = null
+    const sol = existingRequests[0]
 
-      // 1. Tentar encontrar empresa existente por CNPJ
-      if (sol.cnpj) {
+    if (sol.status !== 'pendente') {
+      return NextResponse.json({
+        success: true,
+        alreadyProcessed: true,
+        data: sol,
+      })
+    }
+
+    let empresaId: number | null = null
+
+    if (status === 'aprovado') {
+      if (!empresaId && sol.cnpj) {
         const { data: empresaByCnpj } = await supabase
           .from('empresas')
           .select('id')
           .eq('cnpj', sol.cnpj)
           .maybeSingle()
-
-        if (empresaByCnpj) {
-          empresaId = empresaByCnpj.id
-        }
+        empresaId = empresaByCnpj?.id || null
       }
 
-      // 2. Se não encontrou por CNPJ, tentar por email
       if (!empresaId && sol.email) {
         const { data: empresaByEmail } = await supabase
           .from('empresas')
           .select('id')
           .eq('email', sol.email)
           .maybeSingle()
-
-        if (empresaByEmail) {
-          empresaId = empresaByEmail.id
-        }
+        empresaId = empresaByEmail?.id || null
       }
 
-      // 3. Se ainda não encontrou, criar nova empresa
       if (!empresaId) {
-        const { data: empresaData, error: empError } = await supabase
+        const { data: createdCompanies, error: companyError } = await supabase
           .from('empresas')
           .insert([{
             nome: sol.razao_social,
@@ -100,36 +159,75 @@ export async function PATCH(request: NextRequest) {
             tipo: sol.tipo_empresa || 'filial',
             ativo: true,
           }])
-          .select()
+          .select('id, nome')
 
-        if (empError) {
-          console.error('Erro ao criar empresa após aprovação:', empError)
-          return NextResponse.json(
-            { success: false, error: 'Erro ao criar empresa' },
-            { status: 500 }
-          )
-        }
-
-        empresaId = empresaData[0].id
+        if (companyError) throw companyError
+        empresaId = createdCompanies?.[0]?.id || null
       }
 
-      // Atualizar a solicitação com o ID da empresa (existente ou nova)
-      await supabase
-        .from('solicitacoes_empresa')
-        .update({ empresa_id: empresaId })
-        .eq('id', id)
+      if (!empresaId) {
+        return NextResponse.json(
+          { success: false, error: 'Não foi possível identificar ou criar a empresa.' },
+          { status: 500 }
+        )
+      }
 
-      // Se houver user_id na solicitação, atualizar o usuário com a empresa
       if (sol.user_id) {
-        await supabase
+        const { error: userUpdateError } = await supabase
           .from('usuarios')
-          .update({ empresa_id: empresaId })
+          .update({ empresa_id: empresaId, ativo: true })
           .eq('id', sol.user_id)
+
+        if (userUpdateError) throw userUpdateError
+
+        const { error: linkError } = await supabase
+          .from('usuario_empresas')
+          .upsert([{
+            usuario_id: sol.user_id,
+            empresa_id: empresaId,
+            principal: true,
+            ativo: true,
+          }], { onConflict: 'usuario_id,empresa_id' })
+
+        if (linkError && linkError.code !== '42P01' && linkError.code !== 'PGRST205') {
+          throw linkError
+        }
       }
+
+      const { data: updatedRequests, error: updateError } = await supabase
+        .from('solicitacoes_empresa')
+        .update({
+          status,
+          observacao_admin: observacao_admin || 'Solicitação aprovada pelo administrador.',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', id)
+        .select()
+
+      if (updateError) throw updateError
+
+      return NextResponse.json({
+        success: true,
+        empresa_id: empresaId,
+        data: updatedRequests?.[0] || sol,
+      })
     }
 
-    return NextResponse.json({ success: true, data: data[0] })
+    const { data: updatedRequests, error: updateError } = await supabase
+      .from('solicitacoes_empresa')
+      .update({
+        status,
+        observacao_admin: observacao_admin || 'Solicitação rejeitada pelo administrador.',
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id)
+      .select()
+
+    if (updateError) throw updateError
+
+    return NextResponse.json({ success: true, data: updatedRequests?.[0] || sol })
   } catch (error: any) {
+    console.error('Erro ao processar solicitação de empresa:', error)
     return NextResponse.json(
       { success: false, error: error?.message || 'Erro ao atualizar solicitação' },
       { status: 500 }

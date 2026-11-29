@@ -190,9 +190,10 @@ async function createAdmin() {
         usuario_id: userId,
         modulo: modulo,
         criar: true,
-        alterar: true,
+        editar: true,
         deletar: true,
         visualizar: true,
+        exportar: true,
       });
 
     if (permError) {
