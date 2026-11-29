@@ -15,43 +15,63 @@ export interface ModulePermissionAccess {
 interface PermissionContextValue {
   permissions: Record<string, ModulePermissionAccess>
   loading: boolean
+  error: string | null
+  loaded: boolean
   can: (modulo: string, action: 'visualizar' | 'criar' | 'editar' | 'deletar' | 'exportar') => boolean
   refreshPermissions: () => Promise<void>
 }
 
 const PermissionContext = createContext<PermissionContextValue | null>(null)
 
+const ADMIN_PERFIS = ['admin_sistema', 'admin', 'admin_empresa']
+
+const ADMIN_MODULES: Record<string, ModulePermissionAccess> = {
+  dashboard: { modulo: 'dashboard', visualizar: true, criar: true, editar: true, deletar: true, exportar: true },
+  financeiro: { modulo: 'financeiro', visualizar: true, criar: true, editar: true, deletar: true, exportar: true },
+  prestacao: { modulo: 'prestacao', visualizar: true, criar: true, editar: true, deletar: true, exportar: true },
+  cotacao: { modulo: 'cotacao', visualizar: true, criar: true, editar: true, deletar: true, exportar: true },
+  cadastros: { modulo: 'cadastros', visualizar: true, criar: true, editar: true, deletar: true, exportar: true },
+  acesso: { modulo: 'acesso', visualizar: true, criar: true, editar: true, deletar: true, exportar: true },
+  configuracao: { modulo: 'configuracao', visualizar: true, criar: true, editar: true, deletar: true, exportar: true },
+}
+
+function isAdminPerfil(perfil: string | null | undefined): boolean {
+  return Boolean(perfil && ADMIN_PERFIS.includes(perfil))
+}
+
 export function PermissionProvider({ children }: { children: ReactNode }) {
   const { appUser } = useAppUser()
   const [permissions, setPermissions] = useState<Record<string, ModulePermissionAccess>>({})
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState(false)
 
   const refreshPermissions = useCallback(async () => {
     if (!appUser?.id) {
       setPermissions({})
+      setError(null)
+      setLoaded(false)
+      setLoading(false)
       return
     }
 
     setLoading(true)
+    setError(null)
+
     try {
-      const isAdmin = appUser.perfil === 'admin_sistema' || appUser.perfil === 'admin' || appUser.perfil === 'admin_empresa'
-      if (isAdmin) {
-        setPermissions({
-          dashboard: { modulo: 'dashboard', visualizar: true, criar: true, editar: true, deletar: true, exportar: true },
-          financeiro: { modulo: 'financeiro', visualizar: true, criar: true, editar: true, deletar: true, exportar: true },
-          prestacao: { modulo: 'prestacao', visualizar: true, criar: true, editar: true, deletar: true, exportar: true },
-          cotacao: { modulo: 'cotacao', visualizar: true, criar: true, editar: true, deletar: true, exportar: true },
-          cadastros: { modulo: 'cadastros', visualizar: true, criar: true, editar: true, deletar: true, exportar: true },
-          acesso: { modulo: 'acesso', visualizar: true, criar: true, editar: true, deletar: true, exportar: true },
-          configuracao: { modulo: 'configuracao', visualizar: true, criar: true, editar: true, deletar: true, exportar: true },
-        })
+      if (isAdminPerfil(appUser.perfil)) {
+        setPermissions(ADMIN_MODULES)
+        setLoaded(true)
         return
       }
 
       const response = await fetch(`/api/permissoes?usuario_id=${encodeURIComponent(appUser.id)}`, { cache: 'no-store' })
       const json = await response.json()
+
       if (!response.ok || !json.success) {
+        setError(json.error || 'Erro ao carregar permissões')
         setPermissions({})
+        setLoaded(true)
         return
       }
 
@@ -67,6 +87,11 @@ export function PermissionProvider({ children }: { children: ReactNode }) {
         }
       }
       setPermissions(mapped)
+      setLoaded(true)
+    } catch (err: any) {
+      setError(err?.message || 'Erro inesperado ao carregar permissões')
+      setPermissions({})
+      setLoaded(true)
     } finally {
       setLoading(false)
     }
@@ -81,7 +106,7 @@ export function PermissionProvider({ children }: { children: ReactNode }) {
   }, [permissions])
 
   return (
-    <PermissionContext.Provider value={{ permissions, loading, can, refreshPermissions }}>
+    <PermissionContext.Provider value={{ permissions, loading, error, loaded, can, refreshPermissions }}>
       {children}
     </PermissionContext.Provider>
   )

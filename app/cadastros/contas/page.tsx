@@ -10,6 +10,7 @@ import {
 } from '@mui/material'
 import { Plus, Edit, Trash2, Search, CreditCard, Landmark } from 'lucide-react'
 import { useAppUser } from '../../lib/user-context'
+import { usePermissions } from '../../lib/permissions-context'
 
 interface Item {
   id: number
@@ -52,6 +53,7 @@ const formatBRL = (val: number) =>
 
 export default function ContasPage() {
   const { appUser } = useAppUser()
+  const { can } = usePermissions()
   const [items, setItems] = useState<Item[]>([])
   const [loading, setLoading] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
@@ -203,6 +205,7 @@ export default function ContasPage() {
         <Button
           variant="contained"
           size="small"
+          disabled={!can('cadastros', 'criar')}
           startIcon={<Plus size={16} />}
           onClick={() => {
             setEditingId(null)
@@ -296,12 +299,12 @@ export default function ContasPage() {
                           />
                         </TableCell>
                         <TableCell align="right">
-                          <IconButton size="small" onClick={() => handleEdit(item)}>
-                            <Edit size={16} />
-                          </IconButton>
-                          <IconButton size="small" color="error" onClick={() => handleDelete(item.id)}>
-                            <Trash2 size={16} />
-                          </IconButton>
+                           <IconButton size="small" disabled={!can('cadastros', 'editar')} onClick={() => handleEdit(item)}>
+                             <Edit size={16} />
+                           </IconButton>
+                           <IconButton size="small" color="error" disabled={!can('cadastros', 'deletar')} onClick={() => handleDelete(item.id)}>
+                             <Trash2 size={16} />
+                           </IconButton>
                         </TableCell>
                       </TableRow>
                     )

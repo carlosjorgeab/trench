@@ -166,7 +166,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
     empresa_id INTEGER REFERENCES empresas(id),
     nome VARCHAR(255) NOT NULL,
     email VARCHAR(255) NOT NULL,
-    perfil VARCHAR(50) DEFAULT 'usuario' CHECK (perfil IN ('admin_sistema', 'admin_empresa', 'gestor', 'analista', 'usuario')),
+    perfil VARCHAR(50) DEFAULT 'usuario' CHECK (perfil IN ('admin_sistema', 'admin', 'admin_empresa', 'gestor', 'analista', 'usuario')),
     ativo BOOLEAN DEFAULT true,
     created_at TIMESTAMP DEFAULT NOW()
 );

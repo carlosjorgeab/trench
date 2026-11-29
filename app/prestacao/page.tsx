@@ -23,8 +23,10 @@ import {
   Divider,
 } from '@mui/material'
 import { FileText, AlertTriangle, CheckCircle, Clock, Download, Filter } from 'lucide-react'
+import { usePermissions } from '../lib/permissions-context'
 
 export default function PrestacaoPage() {
+  const { can } = usePermissions()
   const [filterStatus, setFilterStatus] = useState('todos')
 
   return (
@@ -33,7 +35,7 @@ export default function PrestacaoPage() {
       subtitle="Relatórios consolidados, conciliação e auditoria fiscal"
       breadcrumbs={[{ label: 'Início', href: '/dashboard' }, { label: 'Prestação de Contas' }]}
       actions={
-        <Button variant="contained" size="small" startIcon={<Download size={16} />}>
+        <Button variant="contained" size="small" disabled={!can('prestacao', 'exportar')} startIcon={<Download size={16} />}>
           Exportar Relatório
         </Button>
       }

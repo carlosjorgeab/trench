@@ -5,6 +5,7 @@ import { AppShell } from '../../components/AppShell'
 import { Box, Grid, Card, CardContent, Typography, Button, TextField, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper, Chip, Dialog, DialogTitle, DialogContent, DialogActions, IconButton, Switch, FormControlLabel, FormControl, InputLabel, Select, MenuItem, Alert } from '@mui/material'
 import { FileText, Plus, Edit, Trash2, Search } from 'lucide-react'
 import { useAppUser } from '../../lib/user-context'
+import { usePermissions } from '../../lib/permissions-context'
 
 interface Item {
   id: number
@@ -17,6 +18,7 @@ interface Item {
 
 export default function CategoriasPage() {
   const { appUser } = useAppUser()
+  const { can } = usePermissions()
   const [items, setItems] = useState<Item[]>([])
   const [planoContas, setPlanoContas] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
@@ -127,9 +129,10 @@ export default function CategoriasPage() {
       subtitle="Classificação gerencial de despesas fixas, variáveis e receitas"
       breadcrumbs={[{ label: 'Início', href: '/dashboard' }, { label: 'Cadastros', href: '/cadastros' }, { label: 'Categorias' }]}
       actions={
-        <Button
+          <Button
           variant="contained"
           size="small"
+          disabled={!can('cadastros', 'criar')}
           startIcon={<Plus size={16} />}
           onClick={() => {
             setEditingId(null)
@@ -195,12 +198,12 @@ export default function CategoriasPage() {
                             />
                           </TableCell>
                           <TableCell align="right">
-                            <IconButton size="small" onClick={() => handleEdit(item)}>
-                              <Edit size={16} />
-                            </IconButton>
-                            <IconButton size="small" color="error" onClick={() => handleDelete(item.id)}>
-                              <Trash2 size={16} />
-                            </IconButton>
+                             <IconButton size="small" disabled={!can('cadastros', 'editar')} onClick={() => handleEdit(item)}>
+                               <Edit size={16} />
+                             </IconButton>
+                             <IconButton size="small" color="error" disabled={!can('cadastros', 'deletar')} onClick={() => handleDelete(item.id)}>
+                               <Trash2 size={16} />
+                             </IconButton>
                           </TableCell>
                         </TableRow>
                       ))

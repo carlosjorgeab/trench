@@ -28,6 +28,7 @@ import {
   Divider,
 } from '@mui/material'
 import { DollarSign, TrendingUp, RefreshCw, ArrowUpRight, ArrowDownRight, ArrowLeftRight } from 'lucide-react'
+import { usePermissions } from '../lib/permissions-context'
 
 interface Quote {
   currency: string
@@ -37,6 +38,7 @@ interface Quote {
 }
 
 export default function CotacaoPage() {
+  const { can } = usePermissions()
   const [quotes, setQuotes] = useState<Quote[]>([
     { currency: 'Dólar Comercial', code: 'USD', rate: 5.742, lastUpdated: 'Tempo Real' },
     { currency: 'Euro', code: 'EUR', rate: 6.084, lastUpdated: 'Tempo Real' },
@@ -102,9 +104,9 @@ export default function CotacaoPage() {
         <Button
           variant="contained"
           size="small"
+          disabled={!can('cotacao', 'visualizar') || loading}
           startIcon={<RefreshCw size={16} className={loading ? 'animate-spin' : ''} />}
           onClick={fetchQuotes}
-          disabled={loading}
         >
           Atualizar Cotações
         </Button>

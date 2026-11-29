@@ -1132,6 +1132,56 @@ export default function AcessoPage() {
               <Button size="small" variant="outlined" onClick={() => applyDialogPermissionPreset('leitor')}>Leitor</Button>
               <Button size="small" variant="outlined" onClick={() => applyDialogPermissionPreset('clear')}>Limpar</Button>
             </Box>
+
+            {/* Multi-empresa assignment */}
+            <Box sx={{ mb: 1 }}>
+              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, mb: 0.5, display: 'block' }}>
+                Empresas Vinculadas (Multi-empresa)
+              </Typography>
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, maxHeight: 200, overflowY: 'auto', border: '1px solid', borderColor: 'divider', borderRadius: 1, p: 1, bgcolor: 'background.paper' }}>
+                {companies.map((company) => (
+                  <FormControlLabel
+                    key={company.id}
+                    control={
+                      <Checkbox
+                        checked={userForm.empresa_ids.includes(company.id.toString())}
+                        onChange={(e) => {
+                          const isChecked = e.target.checked
+                          const newIds = isChecked
+                            ? [...userForm.empresa_ids, company.id.toString()]
+                            : userForm.empresa_ids.filter((id) => id !== company.id.toString())
+                          // Ensure principal is always in the list
+                          let newPrincipal = userForm.empresa_principal_id
+                          if (isChecked && !newPrincipal) {
+                            newPrincipal = company.id.toString()
+                          }
+                          if (!isChecked && newPrincipal === company.id.toString()) {
+                            newPrincipal = newIds.length > 0 ? newIds[0] : ''
+                          }
+                          setUserForm((current) => ({
+                            ...current,
+                            empresa_ids: newIds,
+                            empresa_principal_id: newPrincipal,
+                            empresa_id: newPrincipal,
+                          }))
+                        }}
+                        color="primary"
+                        size="small"
+                      />
+                    }
+                    label={company.nome}
+                    labelPlacement="start"
+                    sx={{ display: 'block', width: '100%', cursor: 'pointer' }}
+                  />
+                ))}
+              </Box>
+              {companies.length === 0 && (
+                <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
+                  Nenhuma empresa cadastrada.
+                </Typography>
+              )}
+            </Box>
+
             <FormControl fullWidth size="small">
               <InputLabel id="dialog-main-company-label">Empresa Principal *</InputLabel>
               <Select

@@ -37,6 +37,7 @@ import {
   Switch,
 } from '@mui/material'
 import { useThemeConfig, THEME_PRESETS, ThemeConfig } from '../lib/theme-config-context'
+import { usePermissions } from '../lib/permissions-context'
 import {
   Palette,
   Settings,
@@ -70,6 +71,7 @@ export default function ConfiguracaoPage() {
     importConfigJson,
     presets,
   } = useThemeConfig()
+  const { can } = usePermissions()
 
   const theme = useTheme()
   const [localConfig, setLocalConfig] = useState<ThemeConfig>(config)
@@ -139,6 +141,7 @@ export default function ConfiguracaoPage() {
           <Button
             variant="outlined"
             startIcon={<RotateCcw size={16} />}
+            disabled={!can('configuracao', 'editar')}
             onClick={handleReset}
             size="small"
           >
@@ -147,6 +150,7 @@ export default function ConfiguracaoPage() {
           <Button
             variant="contained"
             startIcon={<Save size={16} />}
+            disabled={!can('configuracao', 'editar')}
             onClick={handleSave}
             size="small"
           >

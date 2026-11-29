@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import { AppShell } from '../../components/AppShell'
 import { Box, Grid, Card, CardContent, Typography, Button, TextField, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper, Chip, Dialog, DialogTitle, DialogContent, DialogActions, IconButton, Switch, FormControlLabel } from '@mui/material'
 import { Building2, Plus, Edit, Trash2, Search } from 'lucide-react'
+import { usePermissions } from '../../lib/permissions-context'
 
 interface Empresa {
   id: number
@@ -16,6 +17,7 @@ interface Empresa {
 
 export default function EmpresasPage() {
   const [empresas, setEmpresas] = useState<Empresa[]>([])
+  const { can } = usePermissions()
   const [loading, setLoading] = useState(false)
   const [openDialog, setOpenDialog] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -98,6 +100,7 @@ export default function EmpresasPage() {
         <Button
           variant="contained"
           size="small"
+          disabled={!can('cadastros', 'criar')}
           startIcon={<Plus size={16} />}
           onClick={() => {
             setEditingId(null)
@@ -158,12 +161,12 @@ export default function EmpresasPage() {
                             />
                           </TableCell>
                           <TableCell align="right">
-                            <IconButton size="small" onClick={() => handleEdit(empresa)}>
-                              <Edit size={16} />
-                            </IconButton>
-                            <IconButton size="small" color="error" onClick={() => handleDelete(empresa.id)}>
-                              <Trash2 size={16} />
-                            </IconButton>
+                             <IconButton size="small" disabled={!can('cadastros', 'editar')} onClick={() => handleEdit(empresa)}>
+                               <Edit size={16} />
+                             </IconButton>
+                             <IconButton size="small" color="error" disabled={!can('cadastros', 'deletar')} onClick={() => handleDelete(empresa.id)}>
+                               <Trash2 size={16} />
+                             </IconButton>
                           </TableCell>
                         </TableRow>
                       ))

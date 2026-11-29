@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 import { createClient } from '@supabase/supabase-js'
+import { getUserPermissions, isAdminPerfil } from '@/lib/server-permissions'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL || '',
@@ -100,6 +101,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: false, data: null })
     }
 
+    const { success: permsSuccess, permissions: permsData, error: permsError } = await getUserPermissions(id)
+
     return NextResponse.json({
       success: true,
       data: {
@@ -114,6 +117,9 @@ export async function GET(request: NextRequest) {
         empresas,
         ativo: userData.ativo,
         isSystemAdmin,
+        isAdmin: isAdminPerfil(userData.perfil || undefined),
+        permissoes: permsSuccess ? permsData : {},
+        permissoesError: permsError || null,
       }
     })
   } catch (error) {
