@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
+import { autorizarRequisicao, Modulo } from '@/lib/api-auth'
 
 export const dynamic = 'force-dynamic'
 
@@ -7,6 +8,8 @@ const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL || '',
   process.env.SUPABASE_SERVICE_KEY || ''
 )
+
+const MODULO_DASHBOARD: Modulo = 'dashboard'
 
 async function getEmpresaId(request: NextRequest): Promise<{ empresaId: number | null; isSystemAdmin: boolean }> {
   const { searchParams } = new URL(request.url)
@@ -54,7 +57,6 @@ async function getFinancialSummary(empresaId: number) {
     const isCurrentMonth = dataLanc >= startOfMonth && dataLanc <= endOfMonth
 
     if (l.tipo === 'credito') {
-      saldoTotal += valorTotal
       if (isCurrentMonth) receitasMes += valorTotal
       if (l.status === 'pendente' || l.status === 'agendado') {
         contasReceber += valorTotal
@@ -64,7 +66,6 @@ async function getFinancialSummary(empresaId: number) {
         }
       }
     } else {
-      saldoTotal -= valorTotal
       if (isCurrentMonth) despesasMes += valorTotal
       if (l.status === 'pendente' || l.status === 'agendado') {
         contasPagar += valorTotal
@@ -72,6 +73,9 @@ async function getFinancialSummary(empresaId: number) {
       }
     }
   }
+
+  // Saldo acumulado do mês corrente (receitas - despesas do mês)
+  saldoTotal = receitasMes - despesasMes
 
   const lucroLiquido = receitasMes - despesasMes
   const margemLiquida = receitasMes > 0 ? ((lucroLiquido / receitasMes) * 100) : 0
@@ -236,13 +240,11 @@ async function getRecentTransactions(empresaId: number, limit = 10) {
       status,
       data_lancamento,
       categoria_id,
-      categorias!inner(nome),
+      categorias(nome),
       conta_id,
-      contas!inner(nome),
+      contas(nome),
       cliente_id,
-      clientes!inner(nome),
-      fornecedor_id,
-      fornecedores!inner(nome)
+      clientes(nome)
     `)
     .eq('empresa_id', empresaId)
     .order('data_lancamento', { ascending: false })
@@ -265,11 +267,9 @@ async function getRecentTransactions(empresaId: number, limit = 10) {
     const cat = (l as any).categorias?.nome || 'Sem Categoria'
     const conta = (l as any).contas?.nome || 'Conta não informada'
     const cliente = (l as any).clientes?.nome
-    const fornecedor = (l as any).fornecedores?.nome
 
     let descricao = l.observacao || `${l.tipo === 'credito' ? 'Recebimento' : 'Pagamento'}`
     if (cliente) descricao += ` - ${cliente}`
-    if (fornecedor) descricao += ` - ${fornecedor}`
 
     return {
       id: l.id,
@@ -279,7 +279,7 @@ async function getRecentTransactions(empresaId: number, limit = 10) {
       data: dataStr,
       valor: valorTotal,
       tipo: l.tipo === 'credito' ? 'receita' : 'despesa',
-      status: l.status === 'pago' || l.status === 'recebido' ? 'Concluído' : 
+      status: l.status === 'pago' || l.status === 'recebido' ? 'Concluído' :
               l.status === 'agendado' ? 'Agendado' : 'Pendente',
     }
   })
@@ -287,16 +287,14 @@ async function getRecentTransactions(empresaId: number, limit = 10) {
 
 export async function GET(request: NextRequest) {
   try {
-    const { empresaId, isSystemAdmin } = await getEmpresaId(request)
-
-    if (!empresaId && !isSystemAdmin) {
-      return NextResponse.json(
-        { success: false, error: 'Empresa não encontrada' },
-        { status: 400 }
-      )
-    }
+    const auth = await autorizarRequisicao(request, {
+      modulo: MODULO_DASHBOARD,
+      acao: 'visualizar',
+    })
+    if (!auth.autorizado) return auth.resposta!
 
     // Se é admin_sistema sem empresa específica, usar empresa_id = 0 para retornar dados vazios/agregados
+    const empresaId = auth.empresaId
     const effectiveEmpresaId = empresaId || 0
 
     // Run each query independently to isolate errors

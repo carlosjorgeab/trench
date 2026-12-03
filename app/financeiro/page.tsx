@@ -9,11 +9,18 @@ import {
   IconButton, Alert, AlertTitle, Checkbox, Tabs, Tab, LinearProgress,
 } from '@mui/material'
 import {
-  Search, Filter, Plus, Calendar, Copy, Trash2, Edit, CreditCard, CheckCircle2, Landmark,
+  Search, Filter, Plus, Calendar, Copy, Trash2, Edit, CreditCard, CheckCircle2, Landmark, Wallet,
 } from 'lucide-react'
 import FileUpload from '../components/FileUpload'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { useAppUser } from '../lib/user-context'
+import { formatBRL, isCartaoTipo } from '@/lib/utils'
+import {
+  addMonthsToDateStr,
+  calcularParcelas,
+  calcularVencimentoFatura,
+  getFaturaReferencia,
+} from '@/lib/date-utils'
 
 interface Lancamento {
   id: number
@@ -58,36 +65,6 @@ interface ContaOption extends Option {
 }
 
 type PeriodOption = 'hoje' | 'semana' | 'mes' | 'ano' | 'todo' | 'ultimos30' | 'ultimos12meses' | 'personalizado'
-
-const isCartaoTipo = (tipo?: string) => tipo === 'cartao_credito' || tipo === 'cartao'
-
-const formatBRL = (val: number) =>
-  new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val || 0)
-
-function calcularVencimentoFatura(
-  dataLancStr: string,
-  diaVencimento?: number | null,
-  diaFechamento?: number | null
-): string {
-  if (!dataLancStr || !diaVencimento) return dataLancStr
-  const [y, m, d] = dataLancStr.split('-').map(Number)
-  if (!y || !m || !d) return dataLancStr
-
-  let monthOffset = 0
-  if (diaFechamento) {
-    if (d >= diaFechamento) monthOffset += 1
-    if (diaVencimento < diaFechamento) monthOffset += 1
-  } else if (d > diaVencimento) {
-    monthOffset += 1
-  }
-
-  const targetMonthIdx = (m - 1) + monthOffset
-  const year = y + Math.floor(targetMonthIdx / 12)
-  const month = ((targetMonthIdx % 12) + 12) % 12
-  const lastDay = new Date(year, month + 1, 0).getDate()
-  const day = Math.min(diaVencimento, lastDay)
-  return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-}
 
 export default function FinanceiroPage() {
   const { appUser } = useAppUser()
@@ -162,7 +139,7 @@ export default function FinanceiroPage() {
     if (ids.length === 0) return
     try {
       for (const id of ids) {
-        await fetch(`/api/lancamentos?id=${id}`, { method: 'DELETE' })
+        await fetch(`/api/lancamentos?id=${id}&empresa_id=${appUser?.empresa_id}`, { method: 'DELETE' })
       }
       setSelectedIds(new Set())
       fetchLancamentos()
@@ -402,7 +379,7 @@ export default function FinanceiroPage() {
         data_vencimento: vencimentoCalculado || prev.data_vencimento,
       }))
     } else {
-      setFormData((prev) => ({ ...prev, conta_id: newContaId, total_parcelas: '1' }))
+      setFormData((prev) => ({ ...prev, conta_id: newContaId }))
     }
   }
 
@@ -440,7 +417,7 @@ export default function FinanceiroPage() {
         valor_principal: valorPrincipal,
         juros: parseFloat(formData.juros) || 0,
         acrecimos: parseFloat(formData.acrecimos) || 0,
-        total_parcelas: !editingId && isFormCartao ? parseInt(formData.total_parcelas, 10) || 1 : 1,
+        total_parcelas: !editingId ? parseInt(formData.total_parcelas, 10) || 1 : 1,
         dia_vencimento_cartao: isFormCartao ? selectedFormConta?.dia_vencimento || null : null,
         data_lancamento: formData.data_lancamento,
         data_vencimento: formData.data_vencimento,
@@ -486,6 +463,7 @@ export default function FinanceiroPage() {
       juros: '0',
       acrecimos: '0',
       total_parcelas: '1',
+      parcelas_select: '1',
       data_lancamento: new Date().toISOString().split('T')[0],
       data_vencimento: new Date().toISOString().split('T')[0],
       data_pagamento: '',
@@ -508,6 +486,7 @@ export default function FinanceiroPage() {
       juros: lanc.juros?.toString() || '0',
       acrecimos: lanc.acrecimos?.toString() || '0',
       total_parcelas: lanc.total_parcelas?.toString() || '1',
+      parcelas_select: lanc.total_parcelas?.toString() || '1',
       data_lancamento: lanc.data_lancamento?.split('T')[0] || '',
       data_vencimento: lanc.data_vencimento?.split('T')[0] || '',
       data_pagamento: lanc.data_pagamento?.split('T')[0] || '',
@@ -677,6 +656,12 @@ export default function FinanceiroPage() {
               iconPosition="start"
               label={`Cartões de Crédito & Faturas (${cartoesCredito.length})`}
               value="cartoes"
+            />
+            <Tab
+              icon={<Wallet size={16} />}
+              iconPosition="start"
+              label={`Contas Bancárias (${contasBancarias.length})`}
+              value="bancos"
             />
           </Tabs>
         </Paper>
@@ -856,6 +841,66 @@ export default function FinanceiroPage() {
                   </TableContainer>
                 </CardContent>
               </Card>
+            )}
+          </Box>
+        )}
+
+        {activeTab === 'bancos' && (
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+            <Card sx={{ mb: 3 }}>
+              <CardContent>
+                <Typography variant="h6" sx={{ mb: 2, fontWeight: 500 }}>
+                  Contas Bancárias & Caixas
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  Saldos e limites das contas bancárias cadastradas
+                </Typography>
+              </CardContent>
+            </Card>
+
+            {contasBancarias.length === 0 ? (
+              <Alert severity="info">
+                Nenhuma conta bancária cadastrada. Acesse <strong>Cadastros &gt; Contas</strong> para criar uma.
+              </Alert>
+            ) : (
+              <Grid container spacing={2}>
+                {contasBancarias.map((conta) => {
+                  const saldo = saldoPorContaBancaria.get(conta.id) || 0
+                  return (
+                    <Grid item xs={12} sm={6} md={4} key={conta.id}>
+                      <Card elevation={0} sx={{ border: '1px solid', borderColor: 'divider' }}>
+                        <CardContent>
+                          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                              <Wallet size={18} />
+                              <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                                {conta.nome}
+                              </Typography>
+                            </Box>
+                            <Chip label="Bancária" size="small" variant="outlined" />
+                          </Box>
+                          <Typography variant="h5" sx={{ fontWeight: 700, mt: 1 }}>
+                            {formatBRL(saldo)}
+                          </Typography>
+                          {conta.limite_conta != null && conta.limite_conta > 0 && (
+                            <Box sx={{ mt: 1 }}>
+                              <Typography variant="caption" color="text.secondary">
+                                Limite: {formatBRL(Number(conta.limite_conta))}
+                                {conta.taxa_juros_conta != null ? ` • ${conta.taxa_juros_conta}% a.m.` : ''}
+                              </Typography>
+                            </Box>
+                          )}
+                          {conta.data_vencimento_limite && (
+                            <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
+                              Vencimento do limite: {new Date(conta.data_vencimento_limite).toLocaleDateString('pt-BR')}
+                            </Typography>
+                          )}
+                        </CardContent>
+                      </Card>
+                    </Grid>
+                  )
+                })}
+              </Grid>
             )}
           </Box>
         )}
@@ -1324,7 +1369,7 @@ export default function FinanceiroPage() {
                   </Select>
                 </FormControl>
               </Grid>
-              {!editingId && isFormCartao && (
+              {!editingId && (isFormCartao || !!selectedFormConta) && (
                 <Grid item xs={12} sm={4}>
                   <FormControl fullWidth size="small">
                     <InputLabel>Parcelas no Cartão</InputLabel>
@@ -1341,39 +1386,29 @@ export default function FinanceiroPage() {
                         // Trigger preview calculation
                         if (selected !== 'personalizado' && selected !== '') {
                           const numParcelas = parseInt(selected, 10)
-                          const valorPrincipal = parseFloat(formData.valor_principal || 0)
-                          if (!isNaN(valorPrincipal) && valorPrincipal > 0) {
-                            // Calculate installment values
-                            const valorBase = Math.floor((valorPrincipal / numParcelas) * 100) / 100
-                            const diffCentavos = Math.round((valorPrincipal - valorBase * numParcelas) * 100) / 100
-                            const primeiraParcela = Number((valorBase + diffCentavos).toFixed(2))
-                            const outrasParcelas = valorBase
-                            // Calculate due dates
+                          const valorPrincipal = parseFloat(String(formData.valor_principal || '0'))
+                          const juros = parseFloat(String(formData.juros || '0'))
+                          const acrecimos = parseFloat(String(formData.acrecimos || '0'))
+                          const valorTotal = valorPrincipal + juros + acrecimos
+                          if (!isNaN(valorPrincipal) && valorPrincipal > 0 && numParcelas > 0) {
+                            // Calculate installment values (inclui juros e acréscimos no total distribuído)
+                            const { valorBase, diferencaCentavos, primeiraParcela, outrasParcelas } =
+                              calcularParcelas(valorTotal, numParcelas)
+
+                            // Calculate due dates baseadas na data de vencimento (mesmo critério do servidor)
+                            const dataBase = formData.data_vencimento || formData.data_lancamento
                             const conta = contaById.get(parseInt(formData.conta_id, 10) || 0)
-                            let datasVencimento = []
-                            if (conta && conta.dia_vencimento) {
-                              const dataLanc = formData.data_lancamento
-                              for (let i = 0; i < numParcelas; i++) {
-                                const dataVenc = addMonthsToDateStr(dataLanc, i, conta.dia_vencimento)
-                                datasVencimento.push(dataVenc)
-                              }
-                            } else {
-                              // Fallback: same day next months
-                              const [y, m, d] = dataLanc.split('-').map(Number)
-                              for (let i = 0; i < numParcelas; i++) {
-                                const targetMonth = m + i
-                                const targetYear = y + Math.floor((targetMonth - 1) / 12)
-                                const targetMonthNum = ((targetMonth - 1) % 12) + 1
-                                const lastDay = new Date(targetYear, targetMonthNum + 1, 0).getDate()
-                                const day = Math.min(d, lastDay)
-                                datasVencimento.push(`${targetYear}-${String(targetMonthNum).padStart(2, '0')}-${String(day).padStart(2, '0')}`)
-                              }
+                            const diaVencCartao = isFormCartao && conta ? conta.dia_vencimento : null
+                            let datasVencimento: string[] = []
+                            for (let i = 0; i < numParcelas; i++) {
+                              datasVencimento.push(addMonthsToDateStr(dataBase, i, diaVencCartao))
                             }
+
                             // Store calculated data for preview
                             setFormData((prev) => ({
                               ...prev,
                               valor_parcela_base: valorBase,
-                              diferenca_centavos: diffCentavos,
+                              diferenca_centavos: diferencaCentavos,
                               primeira_parcela: primeiraParcela,
                               outras_parcelas: outrasParcelas,
                               datas_vencimento: datasVencimento,
@@ -1384,7 +1419,8 @@ export default function FinanceiroPage() {
                         }
                       }}
                     >
-[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, "personalizado"].map((p) =>                        <MenuItem key={p} value={String(p)}>
+                      {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, "personalizado"].map((p) => (
+                        <MenuItem key={p} value={String(p)}>
                           {p === 1 ? '1x (À vista na fatura)' : `${p}x mensais`}
                         </MenuItem>
                       ))}

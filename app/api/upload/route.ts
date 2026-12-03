@@ -1,14 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 import { createClient } from '@supabase/supabase-js'
+import { autorizarRequisicao, Modulo, type ResultadoAutorizacao } from '@/lib/api-auth'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL || '',
   process.env.SUPABASE_SERVICE_KEY || ''
 )
 
+const MODULO_FINANCEIRO: Modulo = 'financeiro'
+
+async function autorizar(request: NextRequest, acao: 'visualizar' | 'criar' | 'editar' | 'deletar'): Promise<ResultadoAutorizacao> {
+  return await autorizarRequisicao(request, { modulo: MODULO_FINANCEIRO, acao })
+}
+
+function responderSeNaoAutenticado(auth: ResultadoAutorizacao): NextResponse | null {
+  if ('resposta' in auth && auth.resposta) return auth.resposta
+  if (!auth.autorizado) {
+    return NextResponse.json({ success: false, error: 'Não autorizado.' }, { status: 403 })
+  }
+  return null
+}
+
 export async function POST(request: NextRequest) {
   try {
+    const auth = await autorizar(request, 'criar')
+    const resp = responderSeNaoAutenticado(auth)
+    if (resp) return resp
+
     const formData = await request.formData()
     const file = formData.get('file') as File
     const bucket = formData.get('bucket') as string || 'trench'

@@ -1,11 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 import { createClient } from '@supabase/supabase-js'
+import { autorizarRequisicao, Modulo, type ResultadoAutorizacao } from '@/lib/api-auth'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL || '',
   process.env.SUPABASE_SERVICE_KEY || ''
 )
+
+const MODULO_CONTAS: Modulo = 'cadastros'
+
+async function autorizar(request: NextRequest, acao: 'visualizar' | 'criar' | 'editar' | 'deletar'): Promise<ResultadoAutorizacao> {
+  return await autorizarRequisicao(request, { modulo: MODULO_CONTAS, acao })
+}
+
+function responderSeNaoAutenticado(auth: ResultadoAutorizacao): NextResponse | null {
+  if ('resposta' in auth && auth.resposta) return auth.resposta
+  if (!auth.autorizado) {
+    return NextResponse.json({ success: false, error: 'Não autorizado.' }, { status: 403 })
+  }
+  return null
+}
 
 function sanitizeContaPayload(body: Record<string, any>) {
   const tipo = body.tipo || 'bancaria'
@@ -74,15 +89,18 @@ function sanitizeContaPayload(body: Record<string, any>) {
 
 export async function GET(request: NextRequest) {
   try {
+    const auth = await autorizar(request, 'visualizar')
+    const resp = responderSeNaoAutenticado(auth)
+    if (resp) return resp
+    if (!auth.empresaId) {
+      return NextResponse.json({ success: false, error: 'Empresa não informada.' }, { status: 400 })
+    }
+
     const { searchParams } = new URL(request.url)
-    const empresaId = searchParams.get('empresa_id')
     const tipo = searchParams.get('tipo')
 
-    let query = supabase.from('contas').select('*')
+    let query = supabase.from('contas').select('*').eq('empresa_id', auth.empresaId)
 
-    if (empresaId) {
-      query = query.eq('empresa_id', parseInt(empresaId))
-    }
     if (tipo) {
       query = query.eq('tipo', tipo)
     }
@@ -103,8 +121,15 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    const auth = await autorizar(request, 'criar')
+    const resp = responderSeNaoAutenticado(auth)
+    if (resp) return resp
+    if (!auth.empresaId) {
+      return NextResponse.json({ success: false, error: 'Empresa não informada.' }, { status: 400 })
+    }
+
     const body = await request.json()
-    const payload = sanitizeContaPayload(body)
+    const payload = sanitizeContaPayload({ ...body, empresa_id: auth.empresaId })
 
     const { data, error } = await supabase
       .from('contas')
@@ -130,9 +155,29 @@ export async function POST(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
+    const auth = await autorizar(request, 'editar')
+    const resp = responderSeNaoAutenticado(auth)
+    if (resp) return resp
+    if (!auth.empresaId) {
+      return NextResponse.json({ success: false, error: 'Empresa não informada.' }, { status: 400 })
+    }
+
     const body = await request.json()
     const { id } = body
     const payload = sanitizeContaPayload(body)
+
+    const { data: existing } = await supabase
+      .from('contas')
+      .select('empresa_id')
+      .eq('id', id)
+      .maybeSingle()
+
+    if (!existing || existing.empresa_id !== auth.empresaId) {
+      return NextResponse.json(
+        { success: false, error: 'Conta não encontrada.' },
+        { status: 404 }
+      )
+    }
 
     const { data, error } = await supabase
       .from('contas')
@@ -159,8 +204,28 @@ export async function PUT(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
+    const auth = await autorizar(request, 'deletar')
+    const resp = responderSeNaoAutenticado(auth)
+    if (resp) return resp
+    if (!auth.empresaId) {
+      return NextResponse.json({ success: false, error: 'Empresa não informada.' }, { status: 400 })
+    }
+
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
+
+    const { data: existing } = await supabase
+      .from('contas')
+      .select('empresa_id')
+      .eq('id', id)
+      .maybeSingle()
+
+    if (!existing || existing.empresa_id !== auth.empresaId) {
+      return NextResponse.json(
+        { success: false, error: 'Conta não encontrada.' },
+        { status: 404 }
+      )
+    }
 
     const { error } = await supabase
       .from('contas')

@@ -1,14 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 import { createClient } from '@supabase/supabase-js'
+import { autorizarRequisicao, Modulo, type ResultadoAutorizacao } from '@/lib/api-auth'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL || '',
   process.env.SUPABASE_SERVICE_KEY || ''
 )
 
+const MODULO_ACESSO: Modulo = 'acesso'
+
+async function autorizar(request: NextRequest, acao: 'visualizar' | 'criar' | 'editar' | 'deletar'): Promise<ResultadoAutorizacao> {
+  return await autorizarRequisicao(request, { modulo: MODULO_ACESSO, acao })
+}
+
+function responderSeNaoAutenticado(auth: ResultadoAutorizacao): NextResponse | null {
+  if ('resposta' in auth && auth.resposta) return auth.resposta
+  if (!auth.autorizado) {
+    return NextResponse.json({ success: false, error: 'Não autorizado.' }, { status: 403 })
+  }
+  return null
+}
+
 export async function GET(request: NextRequest) {
   try {
+    const auth = await autorizar(request, 'visualizar')
+    const resp = responderSeNaoAutenticado(auth)
+    if (resp) return resp
+
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
     const empresa_id = searchParams.get('empresa_id')
@@ -30,6 +49,10 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    const auth = await autorizar(request, 'criar')
+    const resp = responderSeNaoAutenticado(auth)
+    if (resp) return resp
+
     const body = await request.json()
     const { email, password, nome, empresa_id, perfil, ativo = true, permissoes } = body
 
@@ -37,6 +60,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { success: false, error: 'Campos obrigatórios: email, password, nome, empresa_id' },
         { status: 400 }
+      )
+    }
+
+    // Usuário só pode criar usuários na própria empresa (salvo admin_sistema)
+    if (!auth.isSystemAdmin && parseInt(empresa_id, 10) !== auth.empresaId) {
+      return NextResponse.json(
+        { success: false, error: 'Você só pode criar usuários na sua empresa.' },
+        { status: 403 }
       )
     }
 
@@ -99,12 +130,24 @@ export async function POST(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
+    const auth = await autorizar(request, 'editar')
+    const resp = responderSeNaoAutenticado(auth)
+    if (resp) return resp
+
     const body = await request.json()
     const { id, permissoes, ...updateData } = body
 
     // Se está atualizando empresa_id, garantir que é número
     if (updateData.empresa_id !== undefined) {
       updateData.empresa_id = parseInt(updateData.empresa_id)
+    }
+
+    // Usuário só pode editar usuários da própria empresa (salvo admin_sistema)
+    if (!auth.isSystemAdmin && updateData.empresa_id !== undefined && updateData.empresa_id !== auth.empresaId) {
+      return NextResponse.json(
+        { success: false, error: 'Você só pode editar usuários da sua empresa.' },
+        { status: 403 }
+      )
     }
 
     const { data, error } = await supabase
@@ -146,6 +189,10 @@ export async function PUT(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
+    const auth = await autorizar(request, 'deletar')
+    const resp = responderSeNaoAutenticado(auth)
+    if (resp) return resp
+
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
 
@@ -154,6 +201,22 @@ export async function DELETE(request: NextRequest) {
         { success: false, error: 'ID do usuário é obrigatório' },
         { status: 400 }
       )
+    }
+
+    // Usuário só pode deletar usuários da própria empresa (salvo admin_sistema)
+    if (!auth.isSystemAdmin) {
+      const { data: alvo } = await supabase
+        .from('usuarios')
+        .select('empresa_id')
+        .eq('id', id)
+        .maybeSingle()
+
+      if (!alvo || alvo.empresa_id !== auth.empresaId) {
+        return NextResponse.json(
+          { success: false, error: 'Você só pode deletar usuários da sua empresa.' },
+          { status: 403 }
+        )
+      }
     }
 
     // 1. Deletar permissões do usuário

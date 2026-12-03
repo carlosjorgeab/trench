@@ -171,14 +171,74 @@ export default function CadastrosPage() {
     setOpenQuickModal(true)
   }
 
-  const handleSaveQuick = () => {
+  const ENTITY_ENDPOINTS: Record<string, string> = {
+    clientes: '/api/clientes',
+    fornecedores: '/api/fornecedores',
+    contas: '/api/contas',
+    categorias: '/api/categorias',
+    'centros-custos': '/api/centros-custos',
+    empresas: '/api/empresas',
+    'formas-pagamento': '/api/formas-pagamento',
+    'plano-contas': '/api/plano-contas',
+  }
+
+  const handleSaveQuick = async () => {
     if (!quickForm.nome.trim()) {
       alert('Por favor, informe ao menos o nome do cadastro.')
       return
     }
-    setOpenQuickModal(false)
-    setSnackbarMessage(`Novo cadastro em "${cadastrosList.find(c => c.id === selectedEntity)?.name}" salvo com sucesso!`)
-    setSnackbarOpen(true)
+
+    const entity = cadastrosList.find((c) => c.id === selectedEntity)
+    const endpoint = ENTITY_ENDPOINTS[selectedEntity]
+    if (!endpoint) {
+      alert('Entidade não reconhecida.')
+      return
+    }
+
+    try {
+      // Campos comuns enviados para a API da entidade
+      const body: Record<string, any> = {
+        nome: quickForm.nome.trim(),
+        ...(quickForm.documento.trim() ? { cnpj: quickForm.documento.trim() } : {}),
+        ...(quickForm.email.trim() ? { email: quickForm.email.trim() } : {}),
+      }
+
+      // Ajustes específicos por entidade
+      if (selectedEntity === 'contas') {
+        body.tipo = 'bancaria'
+      }
+      if (selectedEntity === 'categorias') {
+        body.tipo = 'despesa'
+      }
+      if (selectedEntity === 'plano-contas') {
+        body.codigo = quickForm.nome.trim().toUpperCase().replace(/\s+/g, '')
+        body.nivel = 1
+        body.tipo = 'despesa'
+      }
+      if (selectedEntity === 'empresas') {
+        body.cnpj = quickForm.documento.trim() || null
+        body.ativo = true
+      }
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const json = await res.json()
+
+      if (!json.success) {
+        alert(json.error || 'Erro ao salvar cadastro.')
+        return
+      }
+
+      setOpenQuickModal(false)
+      setSnackbarMessage(`Novo cadastro em "${entity?.name}" salvo com sucesso!`)
+      setSnackbarOpen(true)
+    } catch (error) {
+      console.error('Erro ao salvar cadastro rápido:', error)
+      alert('Erro de conexão ao salvar cadastro.')
+    }
   }
 
   return (

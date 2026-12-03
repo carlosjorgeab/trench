@@ -77,16 +77,11 @@ export default function CotacaoPage() {
     const val = parseFloat(convertValue.replace(',', '.'))
     if (isNaN(val)) return
 
-    let fromRate = 1
-    let toRate = 1
+    const fromQuote = quotes.find((q) => q.code === fromCurrency)
+    const toQuote = quotes.find((q) => q.code === toCurrency)
 
-    if (fromCurrency === 'USD') fromRate = 5.742
-    else if (fromCurrency === 'EUR') fromRate = 6.084
-    else if (fromCurrency === 'GBP') fromRate = 7.291
-
-    if (toCurrency === 'USD') toRate = 5.742
-    else if (toCurrency === 'EUR') toRate = 6.084
-    else if (toCurrency === 'GBP') toRate = 7.291
+    const fromRate = fromQuote?.rate ?? 1
+    const toRate = toQuote?.rate ?? 1
 
     const inBrl = val * fromRate
     const result = inBrl / toRate
