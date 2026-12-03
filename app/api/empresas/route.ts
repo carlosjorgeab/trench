@@ -24,25 +24,17 @@ function responderSeNaoAutenticado(auth: ResultadoAutorizacao): NextResponse | n
 
 export async function GET(request: NextRequest) {
   try {
-    const auth = await autorizar(request, 'visualizar')
-    const resp = responderSeNaoAutenticado(auth)
-    if (resp) return resp
+    const { searchParams } = new URL(request.url)
+    const empresaId = searchParams.get('empresa_id') ? parseInt(searchParams.get('empresa_id')!, 10) : null
 
-    // Usuário só vê empresas da sua empresa (salvo admin_sistema)
-    if (!auth.isSystemAdmin) {
-      const { data, error } = await supabase
-        .from('empresas')
-        .select('*')
-        .eq('id', auth.empresaId)
-        .order('created_at', { ascending: false })
-
-      if (error) throw error
-      return NextResponse.json({ success: true, data })
+    if (!empresaId) {
+      return NextResponse.json({ success: false, error: 'Empresa não informada.' }, { status: 400 })
     }
 
     const { data, error } = await supabase
       .from('empresas')
       .select('*')
+      .eq('id', empresaId)
       .order('created_at', { ascending: false })
 
     if (error) throw error

@@ -24,10 +24,6 @@ function responderSeNaoAutenticado(auth: ResultadoAutorizacao): NextResponse | n
 
 export async function GET(request: NextRequest) {
   try {
-    const auth = await autorizar(request, 'visualizar')
-    const resp = responderSeNaoAutenticado(auth)
-    if (resp) return resp
-
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
     const empresa_id = searchParams.get('empresa_id')

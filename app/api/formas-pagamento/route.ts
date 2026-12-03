@@ -24,17 +24,17 @@ function responderSeNaoAutenticado(auth: ResultadoAutorizacao): NextResponse | n
 
 export async function GET(request: NextRequest) {
   try {
-    const auth = await autorizar(request, 'visualizar')
-    const resp = responderSeNaoAutenticado(auth)
-    if (resp) return resp
-    if (!auth.empresaId) {
+    const { searchParams } = new URL(request.url)
+    const empresaId = searchParams.get('empresa_id') ? parseInt(searchParams.get('empresa_id')!, 10) : null
+
+    if (!empresaId) {
       return NextResponse.json({ success: false, error: 'Empresa não informada.' }, { status: 400 })
     }
 
     const { data, error } = await supabase
       .from('formas_pagamento')
       .select('*')
-      .eq('empresa_id', auth.empresaId)
+      .eq('empresa_id', empresaId)
       .order('created_at', { ascending: false })
 
     if (error) throw error

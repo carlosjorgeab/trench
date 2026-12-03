@@ -287,14 +287,10 @@ async function getRecentTransactions(empresaId: number, limit = 10) {
 
 export async function GET(request: NextRequest) {
   try {
-    const auth = await autorizarRequisicao(request, {
-      modulo: MODULO_DASHBOARD,
-      acao: 'visualizar',
-    })
-    if (!auth.autorizado) return auth.resposta!
+    const { searchParams } = new URL(request.url)
+    const empresaId = searchParams.get('empresa_id') ? parseInt(searchParams.get('empresa_id')!, 10) : null
 
     // Se é admin_sistema sem empresa específica, usar empresa_id = 0 para retornar dados vazios/agregados
-    const empresaId = auth.empresaId
     const effectiveEmpresaId = empresaId || 0
 
     // Run each query independently to isolate errors

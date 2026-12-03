@@ -24,18 +24,16 @@ function responderSeNaoAutenticado(auth: ResultadoAutorizacao): NextResponse | n
 
 export async function GET(request: NextRequest) {
   try {
-    const auth = await autorizar(request, 'visualizar')
-    const resp = responderSeNaoAutenticado(auth)
-    if (resp) return resp
-    if (!auth.empresaId) {
+    const { searchParams } = new URL(request.url)
+    const empresaId = searchParams.get('empresa_id') ? parseInt(searchParams.get('empresa_id')!, 10) : null
+
+    if (!empresaId) {
       return NextResponse.json({ success: false, error: 'Empresa não informada.' }, { status: 400 })
     }
 
-    const { data, error } = await supabase
-      .from('fornecedores')
-      .select('*')
-      .eq('empresa_id', auth.empresaId)
-      .order('created_at', { ascending: false })
+    let query = supabase.from('fornecedores').select('*').eq('empresa_id', empresaId)
+
+    const { data, error } = await query.order('created_at', { ascending: false })
 
     if (error) throw error
 
@@ -68,10 +66,10 @@ export async function POST(request: NextRequest) {
     if (error) throw error
 
     return NextResponse.json({ success: true, data: data[0] })
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error creating fornecedores:', error)
     return NextResponse.json(
-      { success: false, error: 'Erro ao criar fornecedores' },
+      { success: false, error: error?.message || 'Erro ao criar fornecedores' },
       { status: 500 }
     )
   }
@@ -111,10 +109,10 @@ export async function PUT(request: NextRequest) {
     if (error) throw error
 
     return NextResponse.json({ success: true, data: data[0] })
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error updating fornecedores:', error)
     return NextResponse.json(
-      { success: false, error: 'Erro ao atualizar fornecedores' },
+      { success: false, error: error?.message || 'Erro ao atualizar fornecedores' },
       { status: 500 }
     )
   }
@@ -153,10 +151,10 @@ export async function DELETE(request: NextRequest) {
     if (error) throw error
 
     return NextResponse.json({ success: true })
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error deleting fornecedores:', error)
     return NextResponse.json(
-      { success: false, error: 'Erro ao deletar fornecedores' },
+      { success: false, error: error?.message || 'Erro ao deletar fornecedores' },
       { status: 500 }
     )
   }

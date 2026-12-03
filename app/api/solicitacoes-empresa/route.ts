@@ -24,20 +24,16 @@ function responderSeNaoAutenticado(auth: ResultadoAutorizacao): NextResponse | n
 
 export async function GET(request: NextRequest) {
   try {
-    const auth = await autorizar(request, 'visualizar')
-    const resp = responderSeNaoAutenticado(auth)
-    if (resp) return resp
-
     const { searchParams } = new URL(request.url)
     const status = searchParams.get('status')
+    const empresaId = searchParams.get('empresa_id') ? parseInt(searchParams.get('empresa_id')!, 10) : null
 
     let query = supabase
       .from('solicitacoes_empresa')
       .select('*, empresas(nome)')
 
-    // Usuário não-admin vê apenas solicitações da sua empresa
-    if (!auth.isSystemAdmin && auth.empresaId) {
-      query = (query as any).eq('empresa_id', auth.empresaId)
+    if (empresaId) {
+      query = (query as any).eq('empresa_id', empresaId)
     }
 
     if (status) query = (query as any).eq('status', status)

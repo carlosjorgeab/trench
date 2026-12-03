@@ -89,17 +89,15 @@ function sanitizeContaPayload(body: Record<string, any>) {
 
 export async function GET(request: NextRequest) {
   try {
-    const auth = await autorizar(request, 'visualizar')
-    const resp = responderSeNaoAutenticado(auth)
-    if (resp) return resp
-    if (!auth.empresaId) {
+    const { searchParams } = new URL(request.url)
+    const empresaId = searchParams.get('empresa_id') ? parseInt(searchParams.get('empresa_id')!, 10) : null
+    const tipo = searchParams.get('tipo')
+
+    if (!empresaId) {
       return NextResponse.json({ success: false, error: 'Empresa não informada.' }, { status: 400 })
     }
 
-    const { searchParams } = new URL(request.url)
-    const tipo = searchParams.get('tipo')
-
-    let query = supabase.from('contas').select('*').eq('empresa_id', auth.empresaId)
+    let query = supabase.from('contas').select('*').eq('empresa_id', empresaId)
 
     if (tipo) {
       query = query.eq('tipo', tipo)

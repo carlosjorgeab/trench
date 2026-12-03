@@ -16,14 +16,8 @@ const MODULO_LANCAMENTOS: Modulo = 'financeiro'
 
 export async function GET(request: NextRequest) {
   try {
-    const auth = await autorizarRequisicao(request, {
-      modulo: MODULO_LANCAMENTOS,
-      acao: 'visualizar',
-    })
-    if (!auth.autorizado) return auth.resposta!
-
     const { searchParams } = new URL(request.url)
-    const empresaId = auth.empresaId ?? (searchParams.get('empresa_id') ? parseInt(searchParams.get('empresa_id')!, 10) : null)
+    const empresaId = searchParams.get('empresa_id') ? parseInt(searchParams.get('empresa_id')!, 10) : null
     const contaId = searchParams.get('conta_id')
     const faturaReferencia = searchParams.get('fatura_referencia')
 
