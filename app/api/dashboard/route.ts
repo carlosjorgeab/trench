@@ -45,6 +45,7 @@ async function getFinancialSummary(empresaId: number, contaId?: number | null, c
   const now = new Date()
   let startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
   let endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59)
+  let ignoreDateFilter = false
 
   if (periodo === 'hoje') {
     startOfMonth = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0)
@@ -58,6 +59,8 @@ async function getFinancialSummary(empresaId: number, contaId?: number | null, c
   } else if (periodo === 'ano') {
     startOfMonth = new Date(now.getFullYear(), 0, 1)
     endOfMonth = new Date(now.getFullYear(), 11, 31, 23, 59, 59)
+  } else if (periodo === 'todo' || !periodo) {
+    ignoreDateFilter = true
   }
 
   let saldoTotal = 0
@@ -73,7 +76,7 @@ async function getFinancialSummary(empresaId: number, contaId?: number | null, c
     const valorTotal = Number(l.valor_principal) + Number(l.juros || 0) + Number(l.acrecimos || 0)
     const dataLanc = new Date(l.data_lancamento)
     const dataVenc = new Date(l.data_vencimento)
-    const isCurrentMonth = dataLanc >= startOfMonth && dataLanc <= endOfMonth
+    const isCurrentMonth = ignoreDateFilter || (dataLanc >= startOfMonth && dataLanc <= endOfMonth)
 
     if (l.tipo === 'credito') {
       if (isCurrentMonth) receitasMes += valorTotal

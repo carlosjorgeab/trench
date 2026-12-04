@@ -5,6 +5,7 @@ import { AppShell } from '../../components/AppShell'
 import { Box, Grid, Card, CardContent, Typography, Button, TextField, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper, Chip, Dialog, DialogTitle, DialogContent, DialogActions, IconButton, Switch, FormControlLabel, FormControl, InputLabel, Select, MenuItem, Alert } from '@mui/material'
 import { Building2, Plus, Edit, Trash2, Search } from 'lucide-react'
 import { useAppUser } from '../../lib/user-context'
+import { useSupabase } from '../../lib/supabase-context'
 
 interface Item {
   id: number
@@ -17,6 +18,16 @@ interface Item {
 
 export default function FornecedoresPage() {
   const { appUser } = useAppUser()
+  const { supabase } = useSupabase()
+
+  const getAuthHeaders = async () => {
+    const { data: { session } } = await supabase.auth.getSession()
+    return {
+      'Content-Type': 'application/json',
+      ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+    }
+  }
+
   const [items, setItems] = useState<Item[]>([])
   const [loading, setLoading] = useState(false)
   const [openDialog, setOpenDialog] = useState(false)
@@ -33,7 +44,8 @@ export default function FornecedoresPage() {
     if (!appUser?.empresa_id) return
     setLoading(true)
     try {
-      const res = await fetch(`/api/fornecedores?empresa_id=${appUser.empresa_id}`)
+      const headers = await getAuthHeaders()
+      const res = await fetch(`/api/fornecedores?empresa_id=${appUser.empresa_id}`, { headers })
       const data = await res.json()
       if (data.success) {
         setItems(data.data || [])
@@ -58,10 +70,11 @@ export default function FornecedoresPage() {
     try {
       const method = editingId ? 'PUT' : 'POST'
       const body = editingId ? { id: editingId, ...formData, empresa_id: appUser.empresa_id } : { ...formData, empresa_id: appUser.empresa_id }
-      
+      const headers = await getAuthHeaders()
+
       const res = await fetch('/api/fornecedores', {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(body),
       })
       const data = await res.json()
@@ -98,7 +111,8 @@ export default function FornecedoresPage() {
   const handleDelete = async (id: number) => {
     if (confirm('Tem certeza que deseja deletar?')) {
       try {
-        await fetch(`/api/fornecedores?id=${id}`, { method: 'DELETE' })
+        const headers = await getAuthHeaders()
+        await fetch(`/api/fornecedores?id=${id}`, { method: 'DELETE', headers })
         fetchItems()
       } catch (error) {
         console.error('Error deleting fornecedores:', error)

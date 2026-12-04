@@ -127,6 +127,106 @@ interface Transaction {
   status: string
 }
 
+function FinancialTicker() {
+  const indicators = [
+    { code: 'SELIC', value: '11.25% a.a.', variation: 0 },
+    { code: 'IBOV', value: '127.450', variation: 0.78 },
+    { code: 'PETR4', value: 'R$ 38,40', variation: 1.25 },
+    { code: 'VALE3', value: 'R$ 59,10', variation: -0.85 },
+    { code: 'ITUB4', value: 'R$ 34,20', variation: 0.40 },
+    { code: 'BBDC4', value: 'R$ 13,80', variation: -0.15 },
+    { code: 'WEGE3', value: 'R$ 52,60', variation: 1.80 },
+    { code: 'BTC', value: '$ 96.400,00', variation: 2.45 },
+    { code: 'ETH', value: '$ 3.650,00', variation: 1.85 },
+    { code: 'SOL', value: '$ 210,50', variation: 4.10 },
+    { code: 'USD/BRL', value: 'R$ 5,74', variation: 0.45 },
+    { code: 'EUR/BRL', value: 'R$ 6,08', variation: -0.20 },
+    { code: 'GBP/BRL', value: 'R$ 7,29', variation: 0.15 },
+    { code: 'JPY/BRL', value: 'R$ 0,037', variation: -0.50 },
+    { code: 'CHF/BRL', value: 'R$ 6,48', variation: 0.10 },
+    { code: 'AUD/BRL', value: 'R$ 3,75', variation: -0.25 },
+    { code: 'CAD/BRL', value: 'R$ 4,12', variation: 0.30 },
+    { code: 'AAPL', value: '$ 228,50', variation: 1.45 },
+    { code: 'MSFT', value: '$ 420,10', variation: -0.30 },
+    { code: 'GOOGL', value: '$ 178,25', variation: 0.65 },
+    { code: 'AMZN', value: '$ 186,40', variation: 1.20 },
+    { code: 'META', value: '$ 540,80', variation: 2.10 },
+    { code: 'NVDA', value: '$ 128,90', variation: 3.45 },
+    { code: 'TSLA', value: '$ 245,30', variation: -1.15 },
+    { code: 'OURO (oz)', value: '$ 2.650,40', variation: 0.85 },
+    { code: 'PRATA (oz)', value: '$ 31,20', variation: -0.42 },
+    { code: 'BRENT', value: '$ 74,29', variation: 1.12 },
+    { code: 'WTI', value: '$ 70,54', variation: 0.95 },
+  ]
+
+  return (
+    <Box
+      sx={{
+        width: '100%',
+        overflow: 'hidden',
+        bgcolor: 'background.paper',
+        borderBottom: '1px solid',
+        borderColor: 'divider',
+        py: 1.25,
+        mb: 2,
+        borderRadius: 1,
+        position: 'relative',
+        display: 'flex',
+        alignItems: 'center',
+      }}
+    >
+      <Box
+        sx={{
+          display: 'flex',
+          whiteSpace: 'nowrap',
+          animation: 'tickerScroll 35s linear infinite',
+          '&:hover': { animationPlayState: 'paused' },
+        }}
+      >
+        {[...indicators, ...indicators].map((item, idx) => {
+          const isPositive = item.variation >= 0
+          return (
+            <Box
+              key={idx}
+              sx={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 1,
+                mx: 2.5,
+                px: 1.25,
+                py: 0.4,
+                borderRadius: 1,
+                bgcolor: 'action.hover',
+                border: '1px solid',
+                borderColor: 'divider',
+              }}
+            >
+              <Typography variant="caption" sx={{ fontWeight: 700, fontFamily: 'monospace' }}>
+                {item.code}
+              </Typography>
+              <Typography variant="caption" sx={{ fontWeight: 600, fontFamily: 'monospace' }}>
+                {typeof item.value === 'number' ? item.value.toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : item.value}
+              </Typography>
+              <Chip
+                label={`${isPositive ? '+' : ''}${item.variation}%`}
+                size="small"
+                color={isPositive ? 'success' : 'error'}
+                sx={{ height: 18, fontSize: '0.65rem', fontWeight: 700, px: 0.2 }}
+              />
+            </Box>
+          )
+        })}
+      </Box>
+      <style>{`
+        @keyframes tickerScroll {
+          0% { transform: translateX(0); }
+          100% { transform: translateX(-50%); }
+        }
+      `}</style>
+    </Box>
+  )
+}
+
 export default function DashboardPage() {
   const theme = useTheme()
   const { config } = useThemeConfig()
@@ -442,6 +542,9 @@ export default function DashboardPage() {
       }
     >
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+        {/* Ticker Rolante de Indicadores Globais */}
+        <FinancialTicker />
+
         {/* Barra Superior de Filtros e Seletores Globais */}
         <Paper
           elevation={0}
@@ -469,6 +572,7 @@ export default function DashboardPage() {
                   { key: 'mes', label: 'Este Mês' },
                   { key: 'trimestre', label: 'Trimestre' },
                   { key: 'ano', label: 'Ano 2026' },
+                  { key: 'todo', label: 'Todo Período' },
                 ].map((p) => (
                   <Chip
                     key={p.key}

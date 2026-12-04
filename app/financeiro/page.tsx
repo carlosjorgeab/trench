@@ -15,6 +15,7 @@ import FileUpload from '../components/FileUpload'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { useAppUser } from '../lib/user-context'
 import { useSupabase } from '../lib/supabase-context'
+import { getValidAuthHeader } from '../lib/supabase-auth-helper'
 import { formatBRL, isCartaoTipo } from '@/lib/utils'
 import {
   addMonthsToDateStr,
@@ -72,11 +73,7 @@ export default function FinanceiroPage() {
   const { supabase } = useSupabase()
 
   const getAuthHeaders = async () => {
-    const { data: { session } } = await supabase.auth.getSession()
-    return {
-      'Content-Type': 'application/json',
-      ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
-    }
+    return await getValidAuthHeader(supabase)
   }
   const [activeTab, setActiveTab] = useState<'lancamentos' | 'cartoes' | 'bancos'>('lancamentos')
   const [selectedBancoId, setSelectedBancoId] = useState<string>('todos')
