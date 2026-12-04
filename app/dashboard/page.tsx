@@ -27,6 +27,10 @@ import {
   TableRow,
   LinearProgress,
   Paper,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
   useTheme,
   alpha,
   Skeleton,
@@ -151,6 +155,23 @@ export default function DashboardPage() {
 
   const [hideValues, setHideValues] = useState(false)
   const [selectedPeriod, setSelectedPeriod] = useState('mes')
+  const [selectedContaId, setSelectedContaId] = useState('todos')
+  const [selectedCentroCustoId, setSelectedCentroCustoId] = useState('todos')
+  const [contasOption, setContasOption] = useState<{ id: number; nome: string }[]>([])
+  const [centrosCustoOption, setCentrosCustoOption] = useState<{ id: number; nome: string }[]>([])
+
+  useEffect(() => {
+    if (appUser?.empresa_id) {
+      fetch(`/api/contas?empresa_id=${appUser.empresa_id}`)
+        .then((r) => r.json())
+        .then((d) => { if (d.success) setContasOption(d.data || []) })
+        .catch(() => {})
+      fetch(`/api/centros-custos?empresa_id=${appUser.empresa_id}`)
+        .then((r) => r.json())
+        .then((d) => { if (d.success) setCentrosCustoOption(d.data || []) })
+        .catch(() => {})
+    }
+  }, [appUser?.empresa_id])
 
   const formatMoney = (value: number) => {
     if (hideValues) return 'R$ ••••••••'
@@ -167,7 +188,13 @@ export default function DashboardPage() {
     setLoading(true)
     setError(null)
     try {
-      const response = await fetch(`/api/dashboard?user_id=${appUser.id}`)
+      const params = new URLSearchParams()
+      params.set('user_id', appUser.id)
+      if (selectedContaId !== 'todos') params.set('conta_id', selectedContaId)
+      if (selectedCentroCustoId !== 'todos') params.set('centro_custo_id', selectedCentroCustoId)
+      if (selectedPeriod) params.set('periodo', selectedPeriod)
+
+      const response = await fetch(`/api/dashboard?${params.toString()}`)
       const result = await response.json()
       if (result.success && result.data) {
         setFinancialData(result.data.financialSummary)
@@ -195,7 +222,7 @@ export default function DashboardPage() {
     if (!loadingAppUser) {
       fetchDashboardData()
     }
-  }, [appUser, loadingAppUser])
+  }, [appUser, loadingAppUser, selectedPeriod, selectedContaId, selectedCentroCustoId])
 
   const maxCashValue = cashFlowHistory.length > 0
     ? Math.max(...cashFlowHistory.map((c) => Math.max(c.receitas, c.despesas)))
@@ -432,33 +459,65 @@ export default function DashboardPage() {
           }}
         >
           {/* Seletor de Período */}
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <Calendar size={18} color={theme.palette.text.secondary} />
-            <Box sx={{ display: 'flex', gap: 0.5, bgcolor: alpha(theme.palette.divider, 0.25), p: 0.5, borderRadius: `${config.borderRadius}px` }}>
-              {[
-                { key: 'hoje', label: 'Hoje' },
-                { key: '7d', label: '7D' },
-                { key: 'mes', label: 'Este Mês' },
-                { key: 'trimestre', label: 'Trimestre' },
-                { key: 'ano', label: 'Ano 2026' },
-              ].map((p) => (
-                <Chip
-                  key={p.key}
-                  label={p.label}
-                  size="small"
-                  clickable
-                  color={selectedPeriod === p.key ? 'primary' : 'default'}
-                  variant={selectedPeriod === p.key ? 'filled' : 'outlined'}
-                  onClick={() => setSelectedPeriod(p.key)}
-                  sx={{
-                    height: 26,
-                    fontSize: '0.75rem',
-                    fontWeight: selectedPeriod === p.key ? 700 : 500,
-                    border: 'none',
-                  }}
-                />
-              ))}
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Calendar size={18} color={theme.palette.text.secondary} />
+              <Box sx={{ display: 'flex', gap: 0.5, bgcolor: alpha(theme.palette.divider, 0.25), p: 0.5, borderRadius: `${config.borderRadius}px` }}>
+                {[
+                  { key: 'hoje', label: 'Hoje' },
+                  { key: '7d', label: '7D' },
+                  { key: 'mes', label: 'Este Mês' },
+                  { key: 'trimestre', label: 'Trimestre' },
+                  { key: 'ano', label: 'Ano 2026' },
+                ].map((p) => (
+                  <Chip
+                    key={p.key}
+                    label={p.label}
+                    size="small"
+                    clickable
+                    color={selectedPeriod === p.key ? 'primary' : 'default'}
+                    variant={selectedPeriod === p.key ? 'filled' : 'outlined'}
+                    onClick={() => setSelectedPeriod(p.key)}
+                    sx={{
+                      height: 26,
+                      fontSize: '0.75rem',
+                      fontWeight: selectedPeriod === p.key ? 700 : 500,
+                      border: 'none',
+                    }}
+                  />
+                ))}
+              </Box>
             </Box>
+
+            {/* Select Conta */}
+            <FormControl size="small" sx={{ minWidth: 150 }}>
+              <InputLabel>Conta</InputLabel>
+              <Select
+                value={selectedContaId}
+                label="Conta"
+                onChange={(e) => setSelectedContaId(e.target.value)}
+              >
+                <MenuItem value="todos">Todas Contas</MenuItem>
+                {contasOption.map((c) => (
+                  <MenuItem key={c.id} value={c.id.toString()}>{c.nome}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+
+            {/* Select Centro de Custo */}
+            <FormControl size="small" sx={{ minWidth: 160 }}>
+              <InputLabel>Centro de Custo</InputLabel>
+              <Select
+                value={selectedCentroCustoId}
+                label="Centro de Custo"
+                onChange={(e) => setSelectedCentroCustoId(e.target.value)}
+              >
+                <MenuItem value="todos">Todos Centros</MenuItem>
+                {centrosCustoOption.map((cc) => (
+                  <MenuItem key={cc.id} value={cc.id.toString()}>{cc.nome}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
           </Box>
 
           <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', lg: 'block' } }} />

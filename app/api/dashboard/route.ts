@@ -29,17 +29,36 @@ async function getEmpresaId(request: NextRequest): Promise<{ empresaId: number |
   return { empresaId: null, isSystemAdmin: false }
 }
 
-async function getFinancialSummary(empresaId: number) {
-  const { data: lancamentos, error } = await supabase
+async function getFinancialSummary(empresaId: number, contaId?: number | null, centroCustoId?: number | null, periodo?: string | null) {
+  let query = supabase
     .from('lancamentos')
     .select('tipo, valor_principal, juros, acrecimos, status, data_lancamento, data_vencimento')
     .eq('empresa_id', empresaId)
 
+  if (contaId) query = query.eq('conta_id', contaId)
+  if (centroCustoId) query = query.eq('centro_custo_id', centroCustoId)
+
+  const { data: lancamentos, error } = await query
+
   if (error) throw error
 
   const now = new Date()
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
-  const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59)
+  let startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
+  let endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59)
+
+  if (periodo === 'hoje') {
+    startOfMonth = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0)
+    endOfMonth = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59)
+  } else if (periodo === '7d') {
+    startOfMonth = new Date(now.getTime() - 7 * 86400000)
+    endOfMonth = now
+  } else if (periodo === 'trimestre') {
+    startOfMonth = new Date(now.getFullYear(), now.getMonth() - 3, 1)
+    endOfMonth = now
+  } else if (periodo === 'ano') {
+    startOfMonth = new Date(now.getFullYear(), 0, 1)
+    endOfMonth = new Date(now.getFullYear(), 11, 31, 23, 59, 59)
+  }
 
   let saldoTotal = 0
   let receitasMes = 0
@@ -190,12 +209,17 @@ async function getCashFlowHistory(empresaId: number) {
   }))
 }
 
-async function getCategoryExpenses(empresaId: number) {
-  const { data: lancamentos, error } = await supabase
+async function getCategoryExpenses(empresaId: number, contaId?: number | null, centroCustoId?: number | null) {
+  let query = supabase
     .from('lancamentos')
-    .select('valor_principal, juros, acrecimos, categoria_id, categorias!inner(nome)')
+    .select('valor_principal, juros, acrecimos, categoria_id, categorias(nome)')
     .eq('empresa_id', empresaId)
     .eq('tipo', 'debito')
+
+  if (contaId) query = query.eq('conta_id', contaId)
+  if (centroCustoId) query = query.eq('centro_custo_id', centroCustoId)
+
+  const { data: lancamentos, error } = await query
 
   if (error) throw error
 
@@ -227,8 +251,8 @@ async function getCategoryExpenses(empresaId: number) {
     }))
 }
 
-async function getRecentTransactions(empresaId: number, limit = 10) {
-  const { data, error } = await supabase
+async function getRecentTransactions(empresaId: number, limit = 10, contaId?: number | null, centroCustoId?: number | null) {
+  let query = supabase
     .from('lancamentos')
     .select(`
       id,
@@ -247,6 +271,11 @@ async function getRecentTransactions(empresaId: number, limit = 10) {
       clientes(nome)
     `)
     .eq('empresa_id', empresaId)
+
+  if (contaId) query = query.eq('conta_id', contaId)
+  if (centroCustoId) query = query.eq('centro_custo_id', centroCustoId)
+
+  const { data, error } = await query
     .order('data_lancamento', { ascending: false })
     .limit(limit)
 
@@ -289,12 +318,23 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
     const empresaId = searchParams.get('empresa_id') ? parseInt(searchParams.get('empresa_id')!, 10) : null
+    const userId = searchParams.get('user_id')
+    const contaId = searchParams.get('conta_id') ? parseInt(searchParams.get('conta_id')!, 10) : null
+    const centroCustoId = searchParams.get('centro_custo_id') ? parseInt(searchParams.get('centro_custo_id')!, 10) : null
+    const periodo = searchParams.get('periodo')
 
-    // Se é admin_sistema sem empresa específica, usar empresa_id = 0 para retornar dados vazios/agregados
-    const effectiveEmpresaId = empresaId || 0
+    let effectiveEmpresaId = empresaId || 0
+    if (!effectiveEmpresaId && userId) {
+      const { data: user } = await supabase
+        .from('usuarios')
+        .select('empresa_id')
+        .eq('id', userId)
+        .maybeSingle()
+      if (user?.empresa_id) effectiveEmpresaId = user.empresa_id
+    }
 
     // Run each query independently to isolate errors
-    const financialSummaryPromise = getFinancialSummary(effectiveEmpresaId).catch((e) => {
+    const financialSummaryPromise = getFinancialSummary(effectiveEmpresaId, contaId, centroCustoId, periodo).catch((e) => {
       console.error('getFinancialSummary error:', e)
       return null
     })
@@ -306,11 +346,11 @@ export async function GET(request: NextRequest) {
       console.error('getCashFlowHistory error:', e)
       return []
     })
-    const categoryExpensesPromise = getCategoryExpenses(effectiveEmpresaId).catch((e) => {
+    const categoryExpensesPromise = getCategoryExpenses(effectiveEmpresaId, contaId, centroCustoId).catch((e) => {
       console.error('getCategoryExpenses error:', e)
       return []
     })
-    const recentTransactionsPromise = getRecentTransactions(effectiveEmpresaId).catch((e) => {
+    const recentTransactionsPromise = getRecentTransactions(effectiveEmpresaId, 10, contaId, centroCustoId).catch((e) => {
       console.error('getRecentTransactions error:', e)
       return []
     })

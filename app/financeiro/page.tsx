@@ -14,6 +14,7 @@ import {
 import FileUpload from '../components/FileUpload'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { useAppUser } from '../lib/user-context'
+import { useSupabase } from '../lib/supabase-context'
 import { formatBRL, isCartaoTipo } from '@/lib/utils'
 import {
   addMonthsToDateStr,
@@ -68,6 +69,15 @@ type PeriodOption = 'hoje' | 'semana' | 'mes' | 'ano' | 'todo' | 'ultimos30' | '
 
 export default function FinanceiroPage() {
   const { appUser } = useAppUser()
+  const { supabase } = useSupabase()
+
+  const getAuthHeaders = async () => {
+    const { data: { session } } = await supabase.auth.getSession()
+    return {
+      'Content-Type': 'application/json',
+      ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+    }
+  }
   const [activeTab, setActiveTab] = useState<'lancamentos' | 'cartoes' | 'bancos'>('lancamentos')
   const [selectedBancoId, setSelectedBancoId] = useState<string>('todos')
   const [filterTipo, setFilterTipo] = useState('todos')
@@ -138,8 +148,9 @@ export default function FinanceiroPage() {
     const { ids } = deleteConfirm
     if (ids.length === 0) return
     try {
+      const headers = await getAuthHeaders()
       for (const id of ids) {
-        await fetch(`/api/lancamentos?id=${id}&empresa_id=${appUser?.empresa_id}`, { method: 'DELETE' })
+        await fetch(`/api/lancamentos?id=${id}&empresa_id=${appUser?.empresa_id}`, { method: 'DELETE', headers })
       }
       setSelectedIds(new Set())
       fetchLancamentos()
@@ -177,6 +188,7 @@ export default function FinanceiroPage() {
     if (selectedIds.size === 0) return
     if (!appUser?.empresa_id) return
     try {
+      const headers = await getAuthHeaders()
       const toDuplicate = filteredLancamentos.filter(l => selectedIds.has(l.id))
       for (const lanc of toDuplicate) {
         const body = {
@@ -200,7 +212,7 @@ export default function FinanceiroPage() {
         }
         await fetch('/api/lancamentos', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify(body),
         })
       }
@@ -428,10 +440,11 @@ export default function FinanceiroPage() {
 
       const method = editingId ? 'PUT' : 'POST'
       const payload = editingId ? { id: editingId, ...body } : body
+      const headers = await getAuthHeaders()
 
       const res = await fetch('/api/lancamentos', {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(payload),
       })
       const data = await res.json()
@@ -578,9 +591,10 @@ export default function FinanceiroPage() {
       return
     }
     try {
+      const headers = await getAuthHeaders()
       const res = await fetch('/api/lancamentos', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           action: 'pagar_fatura',
           empresa_id: appUser.empresa_id,
