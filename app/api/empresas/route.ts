@@ -26,16 +26,22 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
     const empresaId = searchParams.get('empresa_id') ? parseInt(searchParams.get('empresa_id')!, 10) : null
+    const grupoId = searchParams.get('grupo_empresarial_id') ? parseInt(searchParams.get('grupo_empresarial_id')!, 10) : null
+    const tipo = searchParams.get('tipo') // 'matriz' | 'filial' | etc.
 
-    if (!empresaId) {
-      return NextResponse.json({ success: false, error: 'Empresa não informada.' }, { status: 400 })
+    let query = supabase.from('empresas').select('*')
+
+    if (empresaId) {
+      query = query.eq('id', empresaId)
+    }
+    if (grupoId) {
+      query = query.eq('grupo_empresarial_id', grupoId)
+    }
+    if (tipo) {
+      query = query.eq('tipo_empresa', tipo)
     }
 
-    const { data, error } = await supabase
-      .from('empresas')
-      .select('*')
-      .eq('id', empresaId)
-      .order('created_at', { ascending: false })
+    const { data, error } = await query.order('nome', { ascending: true })
 
     if (error) throw error
 
@@ -56,22 +62,45 @@ export async function POST(request: NextRequest) {
     if (resp) return resp
 
     const body = await request.json()
+    const { nome, cnpj, email, imagem, ativo = true, tipo_empresa = 'filial', grupo_empresarial_id } = body
 
-    // Usuário não-admin só pode criar empresas vinculadas à sua própria empresa
-    const empresaId = auth.isSystemAdmin ? (body.empresa_id || null) : auth.empresaId
+    if (!nome) {
+      return NextResponse.json(
+        { success: false, error: 'Nome da empresa é obrigatório.' },
+        { status: 400 }
+      )
+    }
+
+    // Apenas admin_sistema pode criar empresas vinculadas a grupo empresarial
+    if (grupo_empresarial_id && !auth.isSystemAdmin) {
+      return NextResponse.json(
+        { success: false, error: 'Apenas o administrador do sistema pode criar empresas vinculadas a um grupo empresarial.' },
+        { status: 403 }
+      )
+    }
+
+    const grupoId = auth.isSystemAdmin ? (grupo_empresarial_id || null) : null
 
     const { data, error } = await supabase
       .from('empresas')
-      .insert([{ ...body, empresa_id: empresaId }])
+      .insert([{
+        nome,
+        cnpj,
+        email,
+        imagem,
+        tipo_empresa,
+        grupo_empresarial_id: grupoId,
+        ativo,
+      }])
       .select()
 
     if (error) throw error
 
     return NextResponse.json({ success: true, data: data[0] })
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error creating empresas:', error)
     return NextResponse.json(
-      { success: false, error: 'Erro ao criar empresas' },
+      { success: false, error: error?.message || 'Erro ao criar empresa' },
       { status: 500 }
     )
   }
@@ -102,10 +131,10 @@ export async function PUT(request: NextRequest) {
     if (error) throw error
 
     return NextResponse.json({ success: true, data: data[0] })
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error updating empresas:', error)
     return NextResponse.json(
-      { success: false, error: 'Erro ao atualizar empresas' },
+      { success: false, error: error?.message || 'Erro ao atualizar empresa' },
       { status: 500 }
     )
   }
@@ -135,10 +164,10 @@ export async function DELETE(request: NextRequest) {
     if (error) throw error
 
     return NextResponse.json({ success: true })
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error deleting empresas:', error)
     return NextResponse.json(
-      { success: false, error: 'Erro ao deletar empresas' },
+      { success: false, error: error?.message || 'Erro ao deletar empresa' },
       { status: 500 }
     )
   }

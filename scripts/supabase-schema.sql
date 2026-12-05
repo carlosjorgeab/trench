@@ -9,24 +9,28 @@ CREATE TABLE IF NOT EXISTS empresas (
     created_at TIMESTAMP DEFAULT NOW()
 );
 
--- Tabela de Solicitações de Empresa
-CREATE TABLE IF NOT EXISTS solicitacoes_empresa (
+-- Tabela de Grupos Empresariais (Holdings)
+CREATE TABLE IF NOT EXISTS grupos_empresariais (
     id SERIAL PRIMARY KEY,
-    razao_social VARCHAR(255) NOT NULL,
-    nome_fantasia VARCHAR(255),
+    nome VARCHAR(255) NOT NULL,
     cnpj VARCHAR(20),
-    email VARCHAR(255) NOT NULL,
-    telefone VARCHAR(50),
-    responsavel VARCHAR(255) NOT NULL,
-    cargo_responsavel VARCHAR(100),
+    email VARCHAR(255),
+    imagem VARCHAR(500),
+    ativo BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT NOW()
+);
+
+-- Tabela de Empresas
+CREATE TABLE IF NOT EXISTS empresas (
+    id SERIAL PRIMARY KEY,
+    nome VARCHAR(255) NOT NULL,
+    cnpj VARCHAR(20),
+    email VARCHAR(255),
+    imagem VARCHAR(500),
     tipo_empresa VARCHAR(50) DEFAULT 'filial',
-    mensagem TEXT,
-    status VARCHAR(20) DEFAULT 'pendente' CHECK (status IN ('pendente', 'aprovado', 'rejeitado')),
-    observacao_admin TEXT,
-    user_id UUID REFERENCES auth.users(id),
-    empresa_id INTEGER REFERENCES empresas(id),
-    created_at TIMESTAMP DEFAULT NOW(),
-    updated_at TIMESTAMP DEFAULT NOW()
+    grupo_empresarial_id INTEGER REFERENCES grupos_empresariais(id),
+    ativo BOOLEAN DEFAULT true,
+    created_at TIMESTAMP DEFAULT NOW()
 );
 
 -- Tabela de Lancamentos
@@ -169,6 +173,16 @@ CREATE TABLE IF NOT EXISTS usuarios (
     perfil VARCHAR(50) DEFAULT 'usuario' CHECK (perfil IN ('admin_sistema', 'admin_empresa', 'gestor', 'analista', 'usuario')),
     ativo BOOLEAN DEFAULT true,
     created_at TIMESTAMP DEFAULT NOW()
+);
+
+-- Tabela de vinculação Usuário x Empresa (permitir várias empresas por usuário)
+CREATE TABLE IF NOT EXISTS usuarios_empresas (
+    id SERIAL PRIMARY KEY,
+    usuario_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+    empresa_id INTEGER REFERENCES empresas(id) ON DELETE CASCADE,
+    empresa_ativa BOOLEAN DEFAULT false,
+    created_at TIMESTAMP DEFAULT NOW(),
+    UNIQUE(usuario_id, empresa_id)
 );
 
 -- Tabela de Permissões (Matriz de Permissões Granulares)

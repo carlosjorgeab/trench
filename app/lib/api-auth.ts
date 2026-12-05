@@ -180,7 +180,7 @@ export async function autorizarRequisicao(
 
   // Valida pertencimento à empresa
   if (!isSystemAdmin) {
-    if (exigirEmpresa && !appUser.empresa_id) {
+    if (exigirEmpresa && !appUser.empresa_id && !empresaId) {
       return {
         autorizado: false,
         resposta: NextResponse.json(
@@ -189,17 +189,30 @@ export async function autorizarRequisicao(
         ),
       }
     }
-    // Se a requisição informou empresa_id diferente da do usuário, rejeitar
+
+    // Se a requisição informou empresa_id diferente da corrente, verificar vínculo via usuarios_empresas
     if (empresaId !== null && empresaId !== undefined && appUser.empresa_id !== null && empresaId !== appUser.empresa_id) {
-      return {
-        autorizado: false,
-        resposta: NextResponse.json(
-          { success: false, error: 'Empresa informada não confere com a empresa vinculada ao usuário.' },
-          { status: 403 }
-        ),
+      const { data: vinculo } = await supabaseAdmin
+        .from('usuarios_empresas')
+        .select('empresa_id')
+        .eq('usuario_id', usuario.id)
+        .eq('empresa_id', empresaId)
+        .maybeSingle()
+
+      if (!vinculo) {
+        return {
+          autorizado: false,
+          resposta: NextResponse.json(
+            { success: false, error: 'Empresa informada não confere com as empresas vinculadas ao usuário.' },
+            { status: 403 }
+          ),
+        }
       }
+      // Usuário está acessando uma empresa vinculada (não a corrente)
+      empresaId = empresaId
+    } else {
+      empresaId = appUser.empresa_id ?? empresaId ?? null
     }
-    empresaId = appUser.empresa_id
   }
 
   // Verificar permissão no módulo (se informado)

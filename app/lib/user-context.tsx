@@ -14,6 +14,7 @@ export interface AppUser {
   empresa_tipo: string | null
   ativo: boolean
   isSystemAdmin?: boolean
+  empresas: { id: number; nome: string; tipo_empresa: string | null; ativo: boolean }[]
 }
 
 interface UserContextType {

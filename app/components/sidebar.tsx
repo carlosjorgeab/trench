@@ -78,7 +78,7 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
   const pathname = usePathname()
   const router = useRouter()
   const { supabase, refreshUser, user } = useSupabase()
-  const { appUser } = useAppUser()
+  const { appUser, refreshAppUser } = useAppUser()
   const { config, setMode } = useThemeConfig()
   const theme = useTheme()
 
@@ -86,11 +86,62 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
   const isCadastrosActive = pathname?.startsWith('/cadastros')
   const [cadastrosOpen, setCadastrosOpen] = useState(true)
 
+  // Seleção de empresa no sidebar
+  const [empresasDropdownOpen, setEmpresasDropdownOpen] = useState(false)
+  const [empresasVinculadas, setEmpresasVinculadas] = useState<{ id: number; nome: string; tipo_empresa: string | null; ativo: boolean }[]>([])
+
   useEffect(() => {
-    if (isCadastrosActive) {
-      setCadastrosOpen(true)
+    if (appUser?.empresa_id) {
+      supabase
+        .from('usuarios_empresas')
+        .select('empresa_id')
+        .eq('usuario_id', appUser.id)
+        .then(({ data: vinculos }) => {
+          if (vinculos && vinculos.length > 0) {
+            const empresaIds = vinculos.map((v: any) => v.empresa_id)
+            return supabase.from('empresas').select('id, nome, tipo, ativo').in('id', empresaIds)
+          }
+          return supabase.from('empresas').select('id, nome, tipo, ativo').eq('id', appUser.empresa_id)
+        })
+        .then(({ data: empresas }) => {
+          if (empresas) {
+            setEmpresasVinculadas(empresas.map((e: any) => ({
+              id: e.id,
+              nome: e.nome,
+              tipo_empresa: e.tipo || null,
+              ativo: e.ativo ?? true,
+            })))
+          }
+        })
+        .catch(() => {})
     }
-  }, [isCadastrosActive])
+  }, [appUser?.id, appUser?.empresa_id])
+
+  const handleSelecionarEmpresaSidebar = async (empresaId: number) => {
+    try {
+      await supabase
+        .from('usuarios')
+        .update({ empresa_id: empresaId })
+        .eq('id', appUser?.id || '')
+
+      await supabase
+        .from('usuarios_empresas')
+        .update({ empresa_ativa: false })
+        .eq('usuario_id', appUser?.id || '')
+
+      await supabase
+        .from('usuarios_empresas')
+        .update({ empresa_ativa: true })
+        .eq('usuario_id', appUser?.id || '')
+        .eq('empresa_id', empresaId)
+
+      await refreshAppUser(appUser?.id || '')
+      setEmpresasDropdownOpen(false)
+      router.push('/dashboard')
+    } catch (error) {
+      console.error('Erro ao selecionar empresa:', error)
+    }
+  }
 
   const handleLogout = async () => {
     try {
@@ -309,41 +360,83 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
             border: '1px solid',
             borderColor: alpha(theme.palette.primary.main, 0.15),
             display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
+            flexDirection: 'column',
+            gap: 0.5,
           }}
         >
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
-            <Box
-              sx={{
-                width: 8,
-                height: 8,
-                borderRadius: '50%',
-                bgcolor: 'success.main',
-              }}
-            />
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-              <Avatar
-                variant="rounded"
+          <Box
+            onClick={() => empresasVinculadas.length > 1 && setEmpresasDropdownOpen(!empresasDropdownOpen)}
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              cursor: empresasVinculadas.length > 1 ? 'pointer' : 'default',
+            }}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
+              <Box
                 sx={{
-                  bgcolor: 'primary.main',
-                  color: 'primary.contrastText',
-                  width: 24,
-                  height: 24,
-                  fontSize: '0.75rem',
-                  fontWeight: 700,
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  bgcolor: 'success.main',
                 }}
-              >
-                T
-              </Avatar>
-              <Typography variant="caption" sx={{ fontWeight: 600 }} noWrap>
-                {appUser?.empresa_nome || 'Empresa não definida'}
-              </Typography>
+              />
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
+                <Avatar
+                  variant="rounded"
+                  sx={{
+                    bgcolor: 'primary.main',
+                    color: 'primary.contrastText',
+                    width: 24,
+                    height: 24,
+                    fontSize: '0.75rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  T
+                </Avatar>
+                <Typography variant="caption" sx={{ fontWeight: 600 }} noWrap>
+                  {appUser?.empresa_nome || 'Empresa não definida'}
+                </Typography>
+              </Box>
             </Box>
+            {empresasVinculadas.length > 1 && (
+              <ChevronDown size={14} style={{ transform: empresasDropdownOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+            )}
           </Box>
-          <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.68rem' }}>
-            {appUser?.empresa_tipo || '---'}
-          </Typography>
+
+          {empresasDropdownOpen && empresasVinculadas.length > 1 && (
+            <Box sx={{ mt: 1, pt: 1, borderTop: '1px dashed', borderColor: 'divider', display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+              {empresasVinculadas.map((emp) => (
+                <Box
+                  key={emp.id}
+                  onClick={() => handleSelecionarEmpresaSidebar(emp.id)}
+                  sx={{
+                    px: 1,
+                    py: 0.5,
+                    borderRadius: 0.5,
+                    cursor: 'pointer',
+                    bgcolor: emp.id === appUser?.empresa_id ? alpha(theme.palette.primary.main, 0.15) : 'transparent',
+                    '&:hover': { bgcolor: alpha(theme.palette.action.hover, 0.1) },
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <Typography variant="caption" sx={{ fontWeight: emp.id === appUser?.empresa_id ? 700 : 400 }} noWrap>
+                    {emp.nome}
+                  </Typography>
+                  <Chip
+                    label={emp.tipo_empresa === 'matriz' ? 'Matriz' : 'Filial'}
+                    size="small"
+                    variant="outlined"
+                    sx={{ height: 16, fontSize: '0.6rem' }}
+                  />
+                </Box>
+              ))}
+            </Box>
+          )}
         </Box>
       </Box>
 

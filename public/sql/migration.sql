@@ -1,5 +1,5 @@
 -- ============================================================
--- TRENCH - Migration: Pre-registro de Empresas e Usuarios
+-- TRENCH - Migration: Usuarios e Empresas
 -- Execute no Supabase: Dashboard > SQL Editor > New Query
 -- ============================================================
 
@@ -15,28 +15,7 @@ ALTER TABLE public.empresas ADD COLUMN IF NOT EXISTS telefone text;
 ALTER TABLE public.empresas ADD COLUMN IF NOT EXISTS ativo    boolean DEFAULT true;
 
 -- -------------------------------------------------------
--- 2. Tabela de Solicitacoes de Cadastro de Empresa
--- -------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.solicitacoes_empresa (
-  id                bigserial PRIMARY KEY,
-  razao_social      text NOT NULL,
-  nome_fantasia     text,
-  cnpj              text,
-  email             text NOT NULL,
-  telefone          text,
-  responsavel       text NOT NULL,
-  cargo_responsavel text,
-  tipo_empresa      text DEFAULT 'filial',
-  mensagem          text,
-  status            text NOT NULL DEFAULT 'pendente'
-                      CHECK (status IN ('pendente','aprovado','rejeitado')),
-  observacao_admin  text,
-  created_at        timestamptz DEFAULT now(),
-  updated_at        timestamptz DEFAULT now()
-);
-
--- -------------------------------------------------------
--- 3. Tabela de Usuarios do sistema
+-- 2. Tabela de Usuarios do sistema
 --    Vincula auth.users (Supabase Auth) ao perfil do app
 -- -------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.usuarios (
@@ -53,25 +32,19 @@ CREATE TABLE IF NOT EXISTS public.usuarios (
 );
 
 -- -------------------------------------------------------
--- 4. Indices para performance
+-- 3. Indices para performance
 -- -------------------------------------------------------
 CREATE INDEX IF NOT EXISTS idx_usuarios_auth_id    ON public.usuarios(auth_id);
 CREATE INDEX IF NOT EXISTS idx_usuarios_empresa_id ON public.usuarios(empresa_id);
-CREATE INDEX IF NOT EXISTS idx_sol_status          ON public.solicitacoes_empresa(status);
-CREATE INDEX IF NOT EXISTS idx_sol_email           ON public.solicitacoes_empresa(email);
 
 -- -------------------------------------------------------
--- 5. Row Level Security (RLS)
+-- 4. Row Level Security (RLS)
 -- -------------------------------------------------------
 ALTER TABLE public.usuarios             ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.solicitacoes_empresa ENABLE ROW LEVEL SECURITY;
 
 -- Drop políticas existentes para recriar
 DROP POLICY IF EXISTS "admin_sistema_usuarios"  ON public.usuarios;
 DROP POLICY IF EXISTS "usuario_self"            ON public.usuarios;
-DROP POLICY IF EXISTS "insert_sol"              ON public.solicitacoes_empresa;
-DROP POLICY IF EXISTS "admin_sol_select"        ON public.solicitacoes_empresa;
-DROP POLICY IF EXISTS "admin_sol_update"        ON public.solicitacoes_empresa;
 
 -- Policy: admin_sistema vê e edita todos os usuários
 CREATE POLICY "admin_sistema_usuarios" ON public.usuarios
@@ -85,27 +58,8 @@ CREATE POLICY "admin_sistema_usuarios" ON public.usuarios
 CREATE POLICY "usuario_self" ON public.usuarios
   FOR SELECT USING (auth_id = auth.uid());
 
--- Policy: qualquer um pode enviar solicitação (pré-cadastro público)
-CREATE POLICY "insert_sol" ON public.solicitacoes_empresa
-  FOR INSERT WITH CHECK (true);
-
--- Policy: apenas admin_sistema vê e aprova solicitações
-CREATE POLICY "admin_sol_select" ON public.solicitacoes_empresa
-  FOR SELECT USING (
-    auth.uid() IN (
-      SELECT auth_id FROM public.usuarios WHERE perfil = 'admin_sistema' AND ativo = true
-    )
-  );
-
-CREATE POLICY "admin_sol_update" ON public.solicitacoes_empresa
-  FOR UPDATE USING (
-    auth.uid() IN (
-      SELECT auth_id FROM public.usuarios WHERE perfil = 'admin_sistema' AND ativo = true
-    )
-  );
-
 -- -------------------------------------------------------
--- 6. Para tornar um usuario admin_sistema:
+-- 5. Para tornar um usuario admin_sistema:
 --    1. Crie o usuario no Supabase Auth (Dashboard > Auth)
 --    2. Insira o registro abaixo substituindo os valores
 -- -------------------------------------------------------
@@ -120,9 +74,9 @@ CREATE POLICY "admin_sol_update" ON public.solicitacoes_empresa
 -- );
 
 -- -------------------------------------------------------
--- 7. Verificar estrutura criada
+-- 6. Verificar estrutura criada
 -- -------------------------------------------------------
 SELECT table_name FROM information_schema.tables
 WHERE table_schema = 'public'
-  AND table_name IN ('usuarios', 'solicitacoes_empresa', 'empresas')
+  AND table_name IN ('usuarios', 'empresas')
 ORDER BY table_name;

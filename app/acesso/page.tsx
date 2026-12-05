@@ -57,7 +57,6 @@ import {
   UserPlus,
   CheckCircle2,
   Lock,
-  Unlock,
   Check,
   Sliders,
   Sparkles,
@@ -96,25 +95,6 @@ interface CompanyOption {
   telefone: string | null
   tipo: string | null
   ativo: boolean | null
-}
-
-interface CompanyRequest {
-  id: number
-  razao_social: string
-  nome_fantasia: string | null
-  cnpj: string | null
-  email: string
-  telefone: string | null
-  responsavel: string
-  cargo_responsavel: string | null
-  tipo_empresa: string
-  mensagem: string | null
-  status: 'pendente' | 'aprovado' | 'rejeitado'
-  observacao_admin: string | null
-  user_id: string | null
-  empresa_id: number | null
-  created_at: string
-  empresas?: { nome: string } | null
 }
 
 const initialModules: ModulePermission[] = [
@@ -209,7 +189,6 @@ export default function AcessoPage() {
   const [users, setUsers] = useState<UserItem[]>([])
   const [companies, setCompanies] = useState<CompanyOption[]>([])
   const [modules, setModules] = useState<ModulePermission[]>(initialModules)
-  const [companyRequests, setCompanyRequests] = useState<CompanyRequest[]>([])
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedRoleFilter, setSelectedRoleFilter] = useState('todos')
   const [selectedUserForPerms, setSelectedUserForPerms] = useState<string | null>(null)
@@ -218,13 +197,6 @@ export default function AcessoPage() {
 
   // Dialog permissions granular state (per module, per action)
   const [dialogPermissions, setDialogPermissions] = useState<Record<string, ModulePermission>>({})
-
-  // Status colors for chips
-  const statusColors: Record<string, 'success' | 'warning' | 'error' | 'default'> = {
-    pendente: 'warning',
-    aprovado: 'success',
-    rejeitado: 'error',
-  }
 
   // User Dialog State
   const [userDialogOpen, setUserDialogOpen] = useState(false)
@@ -237,10 +209,6 @@ export default function AcessoPage() {
     empresa_id: '',
     ativo: true,
   })
-
-  // Company Request Dialog State
-  const [requestDialogOpen, setRequestDialogOpen] = useState(false)
-  const [selectedRequest, setSelectedRequest] = useState<CompanyRequest | null>(null)
 
   // Feedback State
   const [snackbarOpen, setSnackbarOpen] = useState(false)
@@ -289,22 +257,9 @@ export default function AcessoPage() {
     }
   }
 
-  const fetchCompanyRequests = async () => {
-    try {
-      const res = await fetch('/api/solicitacoes-empresa')
-      const json = await res.json()
-      if (json.success) {
-        setCompanyRequests(json.data)
-      }
-    } catch (error) {
-      console.error('Erro ao buscar solicitações:', error)
-    }
-  }
-
   useEffect(() => {
     fetchUsers()
     fetchCompanies()
-    fetchCompanyRequests()
   }, [])
 
   const showSnackbar = (message: string, severity: 'success' | 'error' = 'success') => {
@@ -551,53 +506,6 @@ export default function AcessoPage() {
     }
   }
 
-  const handleApproveRequest = async (requestId: number) => {
-    try {
-      const res = await fetch('/api/solicitacoes-empresa', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: requestId, status: 'aprovado' }),
-      })
-      const json = await res.json()
-      if (json.success) {
-        showSnackbar('Solicitação aprovada e empresa criada!')
-        fetchCompanyRequests()
-        fetchCompanies()
-        fetchUsers()
-      } else {
-        showSnackbar(json.error || 'Erro ao aprovar', 'error')
-      }
-    } catch (error) {
-      console.error('Erro ao aprovar:', error)
-      showSnackbar('Erro ao aprovar solicitação', 'error')
-    }
-  }
-
-  const handleRejectRequest = async (requestId: number) => {
-    try {
-      const res = await fetch('/api/solicitacoes-empresa', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: requestId, status: 'rejeitado' }),
-      })
-      const json = await res.json()
-      if (json.success) {
-        showSnackbar('Solicitação rejeitada.')
-        fetchCompanyRequests()
-      } else {
-        showSnackbar(json.error || 'Erro ao rejeitar', 'error')
-      }
-    } catch (error) {
-      console.error('Erro ao rejeitar:', error)
-      showSnackbar('Erro ao rejeitar solicitação', 'error')
-    }
-  }
-
-  const openRequestDialog = (request: CompanyRequest) => {
-    setSelectedRequest(request)
-    setRequestDialogOpen(true)
-  }
-
   const filteredUsers = users.filter((u) => {
     const matchesSearch =
       u.nome.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -620,14 +528,6 @@ export default function AcessoPage() {
       actions={
         <Box sx={{ display: 'flex', gap: 1 }}>
           <Button
-            variant="outlined"
-            startIcon={<Send size={16} />}
-            onClick={() => setActiveTab(2)}
-            size="small"
-          >
-            Solicitações ({companyRequests.filter(r => r.status === 'pendente').length})
-          </Button>
-          <Button
             variant="contained"
             startIcon={<UserPlus size={16} />}
             onClick={() => handleOpenUserDialog()}
@@ -649,7 +549,6 @@ export default function AcessoPage() {
           >
             <Tab icon={<Users />} label="Usuários" />
             <Tab icon={<Building2 />} label="Empresas" />
-            <Tab icon={<Send />} label="Solicitações de Empresa" />
           </Tabs>
         </Paper>
 
@@ -677,13 +576,6 @@ export default function AcessoPage() {
                   <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>EMPRESAS</Typography>
                   <Typography variant="h4" sx={{ fontWeight: 700, my: 0.5 }}>{companies.length}</Typography>
                   <Typography variant="caption" color="text.secondary">Empresas no grupo</Typography>
-                </Paper>
-              </Grid>
-              <Grid item xs={12} sm={6} md={3}>
-                <Paper elevation={0} sx={{ p: 2, borderRadius: `${config.borderRadius}px`, border: '1px solid', borderColor: 'divider' }}>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>SOLICITAÇÕES PENDENTES</Typography>
-                  <Typography variant="h4" sx={{ fontWeight: 700, my: 0.5 }}>{companyRequests.filter(r => r.status === 'pendente').length}</Typography>
-                  <Typography variant="caption" color="text.secondary">Aguardando aprovação</Typography>
                 </Paper>
               </Grid>
             </Grid>
@@ -897,84 +789,6 @@ export default function AcessoPage() {
           </Box>
         )}
 
-        {/* Tab 2: Solicitações de Empresa */}
-        {activeTab === 2 && (
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-            <Card elevation={0}>
-              <Box sx={{ p: 2, borderBottom: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Box>
-                  <Typography variant="h6" sx={{ fontWeight: 700 }}>Solicitações de Nova Empresa</Typography>
-                  <Typography variant="caption" color="text.secondary">Gerencie solicitações de cadastro de novas empresas no grupo</Typography>
-                </Box>
-                <Box sx={{ display: 'flex', gap: 1 }}>
-                  <Chip label="Pendentes" color="warning" size="small" icon={<RefreshCw />} />
-                  <Chip label="Aprovadas" color="success" size="small" icon={<CheckCircle2 />} />
-                  <Chip label="Rejeitadas" color="error" size="small" icon={<Lock />} />
-                </Box>
-              </Box>
-              <TableContainer>
-                <Table>
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Empresa Solicitada</TableCell>
-                      <TableCell>Responsável</TableCell>
-                      <TableCell>E-mail</TableCell>
-                      <TableCell>Tipo</TableCell>
-                      <TableCell>Status</TableCell>
-                      <TableCell>Data</TableCell>
-                      <TableCell align="right">Ações</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {companyRequests.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={7} align="center" sx={{ py: 4 }}>
-                          <Typography color="text.secondary">Nenhuma solicitação encontrada.</Typography>
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      companyRequests.map((req) => {
-                        return (
-                          <TableRow key={req.id} hover>
-                            <TableCell>
-                              <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{req.razao_social}</Typography>
-                              {req.nome_fantasia && <Typography variant="caption" color="text.secondary">{req.nome_fantasia}</Typography>}
-                            </TableCell>
-                            <TableCell>{req.responsavel}</TableCell>
-                            <TableCell>{req.email}</TableCell>
-                            <TableCell><Chip label={req.tipo_empresa} size="small" variant="outlined" /></TableCell>
-                            <TableCell>
-                              <Chip label={req.status} size="small" color={statusColors[req.status] || 'default'} />
-                            </TableCell>
-                            <TableCell>{new Date(req.created_at).toLocaleDateString('pt-BR')}</TableCell>
-                            <TableCell align="right">
-                              <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }}>
-                                <Tooltip title="Ver detalhes">
-                                  <IconButton size="small" onClick={() => openRequestDialog(req)}><Edit size={16} /></IconButton>
-                                </Tooltip>
-                                {req.status === 'pendente' && (
-                                  <>
-                                    <Tooltip title="Aprovar">
-                                      <IconButton size="small" color="success" onClick={() => handleApproveRequest(req.id)}><CheckCircle2 size={16} /></IconButton>
-                                    </Tooltip>
-                                    <Tooltip title="Rejeitar">
-                                      <IconButton size="small" color="error" onClick={() => handleRejectRequest(req.id)}><Lock size={16} /></IconButton>
-                                    </Tooltip>
-                                  </>
-                                )}
-                              </Box>
-                            </TableCell>
-                          </TableRow>
-                        )
-                      })
-                    )}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            </Card>
-          </Box>
-        )}
-
         {/* Dialog Novo/Editar Usuário */}
         <Dialog open={userDialogOpen} onClose={() => setUserDialogOpen(false)} maxWidth="lg" fullWidth PaperProps={{ sx: { borderRadius: `${config.borderRadius}px` } }}>
           <DialogTitle sx={{ fontWeight: 700 }}>{editingUserId ? 'Editar Usuário' : 'Novo Usuário do Sistema'}</DialogTitle>
@@ -1065,41 +879,6 @@ export default function AcessoPage() {
             <Button variant="contained" onClick={handleSaveUser} disabled={loading}>
               {loading ? <CircularProgress size={16} color="inherit" /> : (editingUserId ? 'Salvar Alterações' : 'Criar Usuário')}
             </Button>
-          </DialogActions>
-        </Dialog>
-
-        {/* Dialog Detalhes da Solicitação */}
-        <Dialog open={requestDialogOpen} onClose={() => { setRequestDialogOpen(false); setSelectedRequest(null) }} maxWidth="md" fullWidth PaperProps={{ sx: { borderRadius: `${config.borderRadius}px` } }}>
-          <DialogTitle sx={{ fontWeight: 700 }}>Detalhes da Solicitação</DialogTitle>
-          <DialogContent sx={{ pt: 1 }}>
-            {selectedRequest && (
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-                <Grid container spacing={2}>
-                  <Grid item xs={12} sm={6}><Typography variant="caption" color="text.secondary">Razão Social</Typography><Typography variant="body1" sx={{ fontWeight: 600 }}>{selectedRequest.razao_social}</Typography></Grid>
-                  <Grid item xs={12} sm={6}><Typography variant="caption" color="text.secondary">Nome Fantasia</Typography><Typography variant="body1">{selectedRequest.nome_fantasia || '-'}</Typography></Grid>
-                  <Grid item xs={12} sm={6}><Typography variant="caption" color="text.secondary">CNPJ</Typography><Typography variant="body1">{selectedRequest.cnpj || '-'}</Typography></Grid>
-                  <Grid item xs={12} sm={6}><Typography variant="caption" color="text.secondary">E-mail</Typography><Typography variant="body1">{selectedRequest.email}</Typography></Grid>
-                  <Grid item xs={12} sm={6}><Typography variant="caption" color="text.secondary">Telefone</Typography><Typography variant="body1">{selectedRequest.telefone || '-'}</Typography></Grid>
-                  <Grid item xs={12} sm={6}><Typography variant="caption" color="text.secondary">Responsável</Typography><Typography variant="body1" sx={{ fontWeight: 600 }}>{selectedRequest.responsavel}</Typography></Grid>
-                  <Grid item xs={12} sm={6}><Typography variant="caption" color="text.secondary">Cargo</Typography><Typography variant="body1">{selectedRequest.cargo_responsavel || '-'}</Typography></Grid>
-                  <Grid item xs={12} sm={6}><Typography variant="caption" color="text.secondary">Tipo</Typography><Typography variant="body1"><Chip label={selectedRequest.tipo_empresa} size="small" /></Typography></Grid>
-                  <Grid item xs={12} sm={6}><Typography variant="caption" color="text.secondary">Status</Typography><Typography variant="body1"><Chip label={selectedRequest.status} size="small" color={statusColors[selectedRequest.status] || 'default'} /></Typography></Grid>
-                  <Grid item xs={12}><Typography variant="caption" color="text.secondary">Mensagem</Typography><Typography variant="body2">{selectedRequest.mensagem || 'Sem mensagem'}</Typography></Grid>
-                  {selectedRequest.observacao_admin && (
-                    <Grid item xs={12}><Typography variant="caption" color="text.secondary">Observação do Admin</Typography><Typography variant="body2" sx={{ fontStyle: 'italic', color: 'text.secondary' }}>{selectedRequest.observacao_admin}</Typography></Grid>
-                  )}
-                </Grid>
-              </Box>
-            )}
-          </DialogContent>
-          <DialogActions sx={{ p: 2, pt: 0 }}>
-            <Button onClick={() => { setRequestDialogOpen(false); setSelectedRequest(null) }}>Fechar</Button>
-            {selectedRequest?.status === 'pendente' && (
-              <>
-                <Button variant="outlined" color="error" onClick={() => handleRejectRequest(selectedRequest!.id)}>Rejeitar</Button>
-                <Button variant="contained" color="success" onClick={() => handleApproveRequest(selectedRequest!.id)}>Aprovar</Button>
-              </>
-            )}
           </DialogActions>
         </Dialog>
 

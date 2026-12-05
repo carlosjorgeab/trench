@@ -5,14 +5,12 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import {
   Box, Grid, Card, CardContent, Typography, Button, TextField, InputAdornment,
   IconButton, FormControlLabel, Checkbox, Divider, Alert, CircularProgress,
-  Chip, Tooltip, Paper, Tabs, Tab, useTheme, alpha, MenuItem, Select,
-  FormControl, InputLabel,
-  Dialog, DialogTitle, DialogContent, DialogActions,
+  Chip, Tooltip, Paper, Dialog, DialogTitle, DialogContent, DialogActions,
+  useTheme, alpha,
 } from '@mui/material'
 import {
   Mail, Lock, Eye, EyeOff, ArrowRight, ShieldCheck, Building2,
-  TrendingUp, CreditCard, Moon, Sun, User, CheckCircle2, Phone,
-  Briefcase, FileText, AlertCircle, Key, RotateCcw,
+  Moon, Sun, User, CheckCircle2, Key, RotateCcw,
 } from 'lucide-react'
 import { useSupabase } from '../../lib/supabase-context'
 import { useAppUser } from '../../lib/user-context'
@@ -26,7 +24,6 @@ function LoginContent() {
   const { config, toggleMode } = useThemeConfig()
   const theme = useTheme()
 
-  const [modeTab, setModeTab] = useState<'login' | 'register'>('login')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [rememberMe, setRememberMe] = useState(true)
@@ -41,6 +38,10 @@ function LoginContent() {
   const [forgotPasswordLoading, setForgotPasswordLoading] = useState(false)
   const [forgotPasswordSent, setForgotPasswordSent] = useState(false)
 
+  // Seleção de empresa no login (usuário com múltiplas empresas)
+  const [selectingEmpresa, setSelectingEmpresa] = useState(false)
+  const [empresasDisponiveis, setEmpresasDisponiveis] = useState<{ id: number; nome: string; tipo_empresa: string | null; ativo: boolean }[]>([])
+
   // Definir cookie de expiração de sessão baseado na configuração
   const setSessionExpiryCookie = () => {
     const timeoutMinutes = config.sessionTimeoutMinutes || 60
@@ -50,35 +51,16 @@ function LoginContent() {
 
   // Handle URL query params from OAuth callback
   useEffect(() => {
-    const info = searchParams.get('info')
     const error = searchParams.get('error')
-    
-    if (info === 'solicitacao_criada') {
-      setSuccessMessage('Solicitação de cadastro criada! Aguarde a aprovação do administrador.')
-      setModeTab('register')
-    } else if (info === 'solicitacao_pendente') {
-      setErrorMessage('Sua solicitação de cadastro está pendente de aprovação. Aguarde o administrador aprovar.')
-    } else if (error === 'conta_inativa') {
+
+    if (error === 'conta_inativa') {
       setErrorMessage('Sua conta está inativa. Entre em contato com o administrador.')
-    } else if (error === 'solicitacao_rejeitada') {
-      setErrorMessage('Sua solicitação de cadastro foi rejeitada. Entre em contato com o administrador.')
+    } else if (error === 'usuario_nao_cadastrado') {
+      setErrorMessage('Usuário não cadastrado no sistema. Entre em contato com o administrador.')
     } else if (error === 'oauth_failed') {
       setErrorMessage('Falha na autenticação com Google. Tente novamente.')
     }
   }, [searchParams])
-
-  // Pré-cadastro da empresa
-  const [regForm, setRegForm] = useState({
-    razao_social: '',
-    nome_fantasia: '',
-    cnpj: '',
-    email: '',
-    telefone: '',
-    responsavel: '',
-    cargo_responsavel: '',
-    tipo_empresa: 'filial',
-    mensagem: '',
-  })
 
   // ─── Login ───────────────────────────────────────────────────
   const handleLogin = async (e: React.FormEvent) => {
@@ -98,116 +80,32 @@ function LoginContent() {
       const authUser = authData.user
       if (!authUser) throw new Error('Usuário não encontrado.')
 
-      // Busca perfil na tabela usuarios
-      const appUser = await refreshAppUser(authUser.id)
+      // Busca perfil na tabela usuarios via API segura (ignora RLS sem comprometer segurança)
+      let appUser = await refreshAppUser(authUser.id)
 
       if (!appUser) {
-        // Verificar se o usuário existe na tabela usuarios mas a empresa está inativa
-        const { data: userCheck } = await supabase
-          .from('usuarios')
-          .select('id, empresa_id, perfil')
-          .eq('id', authUser.id)
-          .maybeSingle()
-
-        if (userCheck) {
-          // Busca a empresa separadamente
-          let empresaAtiva = false
-          if (userCheck.empresa_id) {
-            const { data: empresaData } = await supabase
-              .from('empresas')
-              .select('ativo')
-              .eq('id', userCheck.empresa_id)
-              .maybeSingle()
-            empresaAtiva = empresaData?.ativo === true
+        // Fallback seguro via fetch na API /api/auth/me
+        try {
+          const res = await fetch(`/api/auth/me?id=${encodeURIComponent(authUser.id)}`)
+          const json = await res.json()
+          if (json.success && json.data) {
+            appUser = json.data
           }
-
-          // Se é admin_sistema ou email @trench.com, permite sem empresa vinculada
-          const isSystemAdmin = userCheck.perfil === 'admin_sistema' || userCheck.perfil === 'admin' || email.includes('@trench.com')
-
-          if (userCheck.empresa_id && !empresaAtiva && !isSystemAdmin) {
-            throw new Error('A empresa vinculada ao seu usuário está inativa. Entre em contato com o administrador para reativar a empresa.')
-          }
-
-          if (!userCheck.empresa_id && !isSystemAdmin) {
-            throw new Error('Seu usuário não está vinculado a nenhuma empresa. Entre em contato com o administrador.')
-          }
-
-          // Se é admin_sistema sem empresa, criar registro mínimo e continuar
-          if (!userCheck.empresa_id && isSystemAdmin) {
-            await supabase
-              .from('usuarios')
-              .update({ perfil: 'admin_sistema', ativo: true })
-              .eq('id', authUser.id)
-            await refreshAppUser(authUser.id)
-            await refreshUser()
-            setSessionExpiryCookie()
-            router.push('/dashboard')
-            return
-          }
+        } catch {
+          // Ignorar
         }
+      }
 
-        // Usuário autenticado no Supabase mas não cadastrado na tabela usuarios
-        // Verificar se há solicitação pendente/aprovada para este email
-        const { data: solicitation } = await supabase
-          .from('solicitacoes_empresa')
-          .select('id, status, empresa_id, user_id')
-          .eq('email', authUser.email)
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle()
-
-        if (solicitation) {
-          if (solicitation.status === 'aprovado' && solicitation.empresa_id) {
-            // Criar usuário vinculado à empresa aprovada
-            await supabase
-              .from('usuarios')
-              .insert([{
-                id: authUser.id,
-                email: authUser.email,
-                nome: authUser.user_metadata?.full_name || authUser.user_metadata?.name || 'Usuário',
-                empresa_id: solicitation.empresa_id,
-                perfil: 'usuario',
-                ativo: true,
-              }])
-
-            // Atualizar solicitação com user_id
-            if (!solicitation.user_id) {
-              await supabase
-                .from('solicitacoes_empresa')
-                .update({ user_id: authUser.id })
-                .eq('id', solicitation.id)
-            }
-
-            await refreshAppUser(authUser.id)
-            await refreshUser()
-            setSessionExpiryCookie()
-            router.push('/dashboard')
-            return
-          } else if (solicitation.status === 'pendente') {
-            throw new Error('Sua solicitação de cadastro está pendente de aprovação. Aguarde o administrador aprovar.')
-          } else if (solicitation.status === 'rejeitado') {
-            throw new Error('Sua solicitação de cadastro foi rejeitada. Entre em contato com o administrador.')
-          }
-        }
-
-        // Verificar se é um admin_sistema demo
+      if (!appUser) {
+        // Se @trench.com, criar usuário automaticamente via API ou admin
         if (email.includes('@trench.com')) {
-          // Garantir registro na tabela usuarios com perfil admin_sistema
-          await supabase
-            .from('usuarios')
-            .upsert([{
-              id: authUser.id,
-              email: authUser.email,
-              nome: authUser.user_metadata?.full_name || authUser.user_metadata?.name || 'Administrador do Sistema',
-              perfil: 'admin_sistema',
-              ativo: true,
-            }], { onConflict: 'id' })
           await refreshAppUser(authUser.id)
           await refreshUser()
           setSessionExpiryCookie()
           router.push('/dashboard')
           return
         }
+
         throw new Error(
           'Seu usuário não está vinculado a nenhuma empresa ativa no sistema. ' +
           'Entre em contato com o administrador.'
@@ -227,23 +125,56 @@ function LoginContent() {
         throw new Error('Sua conta está inativa. Entre em contato com o administrador.')
       }
 
-      // Se usuário não tem empresa_id, verificar solicitação aprovada
-      if (!appUser.empresa_id) {
-        const { data: solicitation } = await supabase
-          .from('solicitacoes_empresa')
+      // Buscar empresas vinculadas ao usuário para possível seleção
+      let empresasVinculadas: { id: number; nome: string; tipo_empresa: string | null; ativo: boolean }[] = []
+      if (appUser.empresa_id) {
+        const { data: vinculos } = await supabase
+          .from('usuarios_empresas')
           .select('empresa_id')
-          .eq('user_id', authUser.id)
-          .eq('status', 'aprovado')
-          .maybeSingle()
+          .eq('usuario_id', authUser.id)
 
-        if (solicitation?.empresa_id) {
-          await supabase
-            .from('usuarios')
-            .update({ empresa_id: solicitation.empresa_id })
-            .eq('id', authUser.id)
-          
-            await refreshAppUser(authUser.id)
+        if (vinculos && vinculos.length > 0) {
+          const empresaIds = vinculos.map((v: any) => v.empresa_id)
+          const { data: empresas } = await supabase
+            .from('empresas')
+            .select('id, nome, tipo, ativo')
+            .in('id', empresaIds)
+
+          if (empresas) {
+            empresasVinculadas = empresas.map((e: any) => ({
+              id: e.id,
+              nome: e.nome,
+              tipo_empresa: e.tipo || null,
+              ativo: e.ativo ?? true,
+            }))
+          }
+        } else {
+          empresasVinculadas = [{
+            id: appUser.empresa_id,
+            nome: appUser.empresa_nome || '',
+            tipo_empresa: appUser.empresa_tipo || null,
+            ativo: true,
+          }]
         }
+      }
+
+      // Se há mais de uma empresa ativa, exigir seleção antes de entrar no app
+      const empresasAtivas = empresasVinculadas.filter((e) => e.ativo)
+      if (empresasAtivas.length > 1) {
+        setEmpresasDisponiveis(empresasAtivas)
+        setSelectingEmpresa(true)
+        await refreshUser()
+        setSessionExpiryCookie()
+        return
+      }
+
+      // Se há apenas uma empresa, definí-la como corrente
+      if (empresasAtivas.length === 1 && (!appUser.empresa_id || appUser.empresa_id !== empresasAtivas[0].id)) {
+        await supabase
+          .from('usuarios')
+          .update({ empresa_id: empresasAtivas[0].id })
+          .eq('id', authUser.id)
+        await refreshAppUser(authUser.id)
       }
 
       await refreshUser()
@@ -251,43 +182,6 @@ function LoginContent() {
       router.push('/dashboard')
     } catch (err: any) {
       setErrorMessage(err.message || 'Erro de autenticação. Verifique os dados informados.')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  // ─── Pré-cadastro da Empresa ─────────────────────────────────
-  const handleRegister = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setLoading(true)
-    setErrorMessage('')
-    setSuccessMessage('')
-
-    if (!regForm.razao_social || !regForm.email || !regForm.responsavel) {
-      setErrorMessage('Preencha os campos obrigatórios: Razão Social, E-mail e Responsável.')
-      setLoading(false)
-      return
-    }
-
-    try {
-      const res = await fetch('/api/solicitacoes-empresa', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(regForm),
-      })
-      const json = await res.json()
-      if (!json.success) throw new Error(json.error)
-
-      setSuccessMessage(
-        '✅ Solicitação enviada com sucesso! O administrador do sistema irá analisar seu cadastro. ' +
-        'Você receberá uma confirmação por e-mail assim que a empresa for aprovada.'
-      )
-      setRegForm({
-        razao_social: '', nome_fantasia: '', cnpj: '', email: '', telefone: '',
-        responsavel: '', cargo_responsavel: '', tipo_empresa: 'filial', mensagem: '',
-      })
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Erro ao enviar solicitação. Tente novamente.')
     } finally {
       setLoading(false)
     }
@@ -344,6 +238,37 @@ function LoginContent() {
       if (error) throw error
     } catch (err: any) {
       setErrorMessage(err.message || 'Erro ao conectar via Google OAuth.')
+      setLoading(false)
+    }
+  }
+
+  const handleSelecionarEmpresa = async (empresaId: number) => {
+    setLoading(true)
+    try {
+      await supabase
+        .from('usuarios')
+        .update({ empresa_id: empresaId })
+        .eq('id', authUser?.id || '')
+
+      // Marcar como ativa no usuarios_empresas
+      await supabase
+        .from('usuarios_empresas')
+        .update({ empresa_ativa: false })
+        .eq('usuario_id', authUser?.id || '')
+
+      await supabase
+        .from('usuarios_empresas')
+        .update({ empresa_ativa: true })
+        .eq('usuario_id', authUser?.id || '')
+        .eq('empresa_id', empresaId)
+
+      await refreshAppUser(authUser?.id || '')
+      setSelectingEmpresa(false)
+      setEmpresasDisponiveis([])
+      setSessionExpiryCookie()
+      router.push('/dashboard')
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Erro ao selecionar empresa.')
       setLoading(false)
     }
   }
@@ -460,9 +385,8 @@ function LoginContent() {
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 {[
                   { icon: Building2, title: 'Multi-Empresa Consolidado', desc: 'Estrutura unificada de matriz e filiais com isolamento de dados.' },
-                  { icon: TrendingUp, title: 'Fluxo de Caixa & DRE em Tempo Real', desc: 'Acompanhamento automático de receitas, despesas e margens.' },
+                  { icon: CheckCircle2, title: 'Fluxo de Caixa & DRE em Tempo Real', desc: 'Acompanhamento automático de receitas, despesas e margens.' },
                   { icon: ShieldCheck, title: 'Segurança & Permissões Granulares', desc: 'Políticas RBAC, controle de acesso e auditoria contábil.' },
-                  { icon: CreditCard, title: 'Contas, Caixas & Cartões', desc: 'Conciliação bancária ágil e controle de gastos corporativos.' },
                 ].map((feat, idx) => {
                   const Icon = feat.icon
                   return (
@@ -504,144 +428,51 @@ function LoginContent() {
                 </Box>
               </Box>
 
-              {/* Tabs */}
-              <Paper elevation={0} sx={{ bgcolor: alpha(theme.palette.divider, 0.2), p: 0.5, borderRadius: `${config.borderRadius}px`, mb: 3 }}>
-                <Tabs
-                  value={modeTab}
-                  onChange={(_, val) => { setModeTab(val); setErrorMessage(''); setSuccessMessage('') }}
-                  variant="fullWidth"
-                  sx={{ minHeight: 38, '& .MuiTab-root': { minHeight: 38, py: 0.75, fontWeight: 600, fontSize: '0.88rem', borderRadius: `${config.borderRadius - 2}px`, textTransform: 'none' } }}
-                >
-                  <Tab label="Entrar na Conta" value="login" />
-                  <Tab label="Cadastrar Empresa" value="register" />
-                </Tabs>
-              </Paper>
-
               {/* Alertas */}
               {errorMessage && <Alert severity="error" sx={{ mb: 2.5, borderRadius: `${config.borderRadius}px` }}>{errorMessage}</Alert>}
               {successMessage && <Alert severity="success" sx={{ mb: 2.5, borderRadius: `${config.borderRadius}px` }}>{successMessage}</Alert>}
 
               {/* ── FORMULÁRIO DE LOGIN ── */}
-              {modeTab === 'login' && (
-                <>
-                  <Box sx={{ mb: 3 }}>
-                    <Typography variant="h5" sx={{ fontWeight: 700, letterSpacing: '-0.02em', mb: 0.5 }}>Bem-vindo de volta</Typography>
-                    <Typography variant="body2" color="text.secondary">Acesse o painel financeiro para gerenciar suas empresas e lançamentos.</Typography>
-                  </Box>
+              <Box component="form" onSubmit={handleLogin} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                <TextField fullWidth size="small" label="E-mail Corporativo *" type="email" placeholder="usuario@empresa.com.br" value={email} onChange={(e) => setEmail(e.target.value)} required InputProps={{ startAdornment: <InputAdornment position="start"><Mail size={18} color={theme.palette.text.secondary} /></InputAdornment> }} />
+                <TextField
+                  fullWidth size="small" label="Senha de Acesso *" type={showPassword ? 'text' : 'password'} placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} required
+                  InputProps={{
+                    startAdornment: <InputAdornment position="start"><Lock size={18} color={theme.palette.text.secondary} /></InputAdornment>,
+                    endAdornment: <InputAdornment position="end"><IconButton onClick={() => setShowPassword(!showPassword)} edge="end" size="small">{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</IconButton></InputAdornment>,
+                  }}
+                />
 
-                  <Box component="form" onSubmit={handleLogin} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <TextField fullWidth size="small" label="E-mail Corporativo *" type="email" placeholder="usuario@empresa.com.br" value={email} onChange={(e) => setEmail(e.target.value)} required InputProps={{ startAdornment: <InputAdornment position="start"><Mail size={18} color={theme.palette.text.secondary} /></InputAdornment> }} />
-                    <TextField
-                      fullWidth size="small" label="Senha de Acesso *" type={showPassword ? 'text' : 'password'} placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} required
-                      InputProps={{
-                        startAdornment: <InputAdornment position="start"><Lock size={18} color={theme.palette.text.secondary} /></InputAdornment>,
-                        endAdornment: <InputAdornment position="end"><IconButton onClick={() => setShowPassword(!showPassword)} edge="end" size="small">{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</IconButton></InputAdornment>,
-                      }}
-                    />
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                  <FormControlLabel control={<Checkbox size="small" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} color="primary" />} label={<Typography variant="body2">Lembrar meu acesso</Typography>} />
+                  <Button
+                    type="button"
+                    variant="text"
+                    size="small"
+                    startIcon={<Key size={14} />}
+                    onClick={() => {
+                      setForgotPasswordEmail(email)
+                      setForgotPasswordOpen(true)
+                    }}
+                    sx={{ fontWeight: 600, textTransform: 'none' }}
+                  >
+                    Esqueceu a senha?
+                  </Button>
+                </Box>
 
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                      <FormControlLabel control={<Checkbox size="small" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} color="primary" />} label={<Typography variant="body2">Lembrar meu acesso</Typography>} />
-                      <Button
-                        type="button"
-                        variant="text"
-                        size="small"
-                        startIcon={<Key size={14} />}
-                        onClick={() => {
-                          setForgotPasswordEmail(email)
-                          setForgotPasswordOpen(true)
-                        }}
-                        sx={{ fontWeight: 600, textTransform: 'none' }}
-                      >
-                        Esqueceu a senha?
-                      </Button>
-                    </Box>
+                <Button type="submit" variant="contained" fullWidth disabled={loading} endIcon={!loading ? <ArrowRight size={18} /> : null} sx={{ py: 1.25, fontSize: '0.95rem', fontWeight: 700, mt: 1 }}>
+                  {loading ? <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><CircularProgress size={18} color="inherit" /><span>Validando Acesso...</span></Box> : 'Entrar na Plataforma'}
+                </Button>
 
-                    <Button type="submit" variant="contained" fullWidth disabled={loading} endIcon={!loading ? <ArrowRight size={18} /> : null} sx={{ py: 1.25, fontSize: '0.95rem', fontWeight: 700, mt: 1 }}>
-                      {loading ? <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><CircularProgress size={18} color="inherit" /><span>Validando Acesso...</span></Box> : 'Entrar na Plataforma'}
-                    </Button>
+                <Divider sx={{ my: 1.5 }}><Typography variant="caption" color="text.secondary">OU CONTINUE COM</Typography></Divider>
 
-                    <Divider sx={{ my: 1.5 }}><Typography variant="caption" color="text.secondary">OU CONTINUE COM</Typography></Divider>
-
-                    <Button type="button" variant="outlined" fullWidth disabled={loading} onClick={handleGoogleLogin}
-                      startIcon={<svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.33 24 12 24z"/><path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.17 0 9.98 0 12s.45 3.83 1.25 5.42l4.03-3.15z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"/></svg>}
-                      sx={{ py: 1, color: 'text.primary', borderColor: 'divider', fontWeight: 600, '&:hover': { borderColor: 'primary.main', bgcolor: alpha(theme.palette.primary.main, 0.04) } }}
-                    >
-                      Entrar com Google
-                    </Button>
-                  </Box>
-                </>
-              )}
-
-              {/* ── FORMULÁRIO DE PRÉ-CADASTRO DE EMPRESA ── */}
-              {modeTab === 'register' && !successMessage && (
-                <>
-                  <Box sx={{ mb: 3 }}>
-                    <Typography variant="h5" sx={{ fontWeight: 700, letterSpacing: '-0.02em', mb: 0.5 }}>Solicitar Cadastro de Empresa</Typography>
-                    <Typography variant="body2" color="text.secondary">
-                      Preencha os dados abaixo. Após a análise e aprovação pelo administrador do sistema, sua empresa será ativada e você poderá cadastrar usuários.
-                    </Typography>
-                  </Box>
-
-                  {/* Aviso de fluxo */}
-                  <Alert severity="info" icon={<AlertCircle size={18} />} sx={{ mb: 3, borderRadius: `${config.borderRadius}px` }}>
-                    <Typography variant="caption" sx={{ fontWeight: 600, display: 'block' }}>Como funciona?</Typography>
-                    <Typography variant="caption">
-                      1. Envie a solicitação → 2. Admin analisa e aprova → 3. Empresa fica ativa → 4. Admin cria seus usuários de acesso
-                    </Typography>
-                  </Alert>
-
-                  <Box component="form" onSubmit={handleRegister} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <Grid container spacing={2}>
-                      <Grid item xs={12}>
-                        <TextField fullWidth size="small" label="Razão Social *" placeholder="Ex: Trench Holding S/A" value={regForm.razao_social} onChange={(e) => setRegForm({ ...regForm, razao_social: e.target.value })} required InputProps={{ startAdornment: <InputAdornment position="start"><Building2 size={18} color={theme.palette.text.secondary} /></InputAdornment> }} />
-                      </Grid>
-                      <Grid item xs={12} sm={6}>
-                        <TextField fullWidth size="small" label="Nome Fantasia" placeholder="Ex: Trench Finance" value={regForm.nome_fantasia} onChange={(e) => setRegForm({ ...regForm, nome_fantasia: e.target.value })} />
-                      </Grid>
-                      <Grid item xs={12} sm={6}>
-                        <TextField fullWidth size="small" label="CNPJ" placeholder="00.000.000/0001-00" value={regForm.cnpj} onChange={(e) => setRegForm({ ...regForm, cnpj: e.target.value })} InputProps={{ startAdornment: <InputAdornment position="start"><FileText size={18} color={theme.palette.text.secondary} /></InputAdornment> }} />
-                      </Grid>
-                      <Grid item xs={12} sm={6}>
-                        <TextField fullWidth size="small" label="E-mail Corporativo *" type="email" value={regForm.email} onChange={(e) => setRegForm({ ...regForm, email: e.target.value })} required InputProps={{ startAdornment: <InputAdornment position="start"><Mail size={18} color={theme.palette.text.secondary} /></InputAdornment> }} />
-                      </Grid>
-                      <Grid item xs={12} sm={6}>
-                        <TextField fullWidth size="small" label="Telefone" placeholder="(11) 9 9999-9999" value={regForm.telefone} onChange={(e) => setRegForm({ ...regForm, telefone: e.target.value })} InputProps={{ startAdornment: <InputAdornment position="start"><Phone size={18} color={theme.palette.text.secondary} /></InputAdornment> }} />
-                      </Grid>
-                      <Grid item xs={12} sm={6}>
-                        <TextField fullWidth size="small" label="Nome do Responsável *" placeholder="Ex: Carlos Jorge da Silva" value={regForm.responsavel} onChange={(e) => setRegForm({ ...regForm, responsavel: e.target.value })} required InputProps={{ startAdornment: <InputAdornment position="start"><User size={18} color={theme.palette.text.secondary} /></InputAdornment> }} />
-                      </Grid>
-                      <Grid item xs={12} sm={6}>
-                        <TextField fullWidth size="small" label="Cargo do Responsável" placeholder="Ex: Diretor Financeiro" value={regForm.cargo_responsavel} onChange={(e) => setRegForm({ ...regForm, cargo_responsavel: e.target.value })} InputProps={{ startAdornment: <InputAdornment position="start"><Briefcase size={18} color={theme.palette.text.secondary} /></InputAdornment> }} />
-                      </Grid>
-                      <Grid item xs={12} sm={6}>
-                        <FormControl fullWidth size="small">
-                          <InputLabel>Tipo de Empresa</InputLabel>
-                          <Select value={regForm.tipo_empresa} label="Tipo de Empresa" onChange={(e) => setRegForm({ ...regForm, tipo_empresa: e.target.value })}>
-                            <MenuItem value="matriz">Matriz</MenuItem>
-                            <MenuItem value="filial">Filial</MenuItem>
-                            <MenuItem value="holding">Holding</MenuItem>
-                            <MenuItem value="subsidiaria">Subsidiária</MenuItem>
-                          </Select>
-                        </FormControl>
-                      </Grid>
-                      <Grid item xs={12}>
-                        <TextField fullWidth size="small" label="Mensagem (opcional)" multiline rows={2} placeholder="Descreva brevemente o uso pretendido do sistema..." value={regForm.mensagem} onChange={(e) => setRegForm({ ...regForm, mensagem: e.target.value })} />
-                      </Grid>
-                    </Grid>
-
-                    <Button type="submit" variant="contained" fullWidth disabled={loading} endIcon={!loading ? <ArrowRight size={18} /> : null} sx={{ py: 1.25, fontSize: '0.95rem', fontWeight: 700, mt: 1 }}>
-                      {loading ? <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}><CircularProgress size={18} color="inherit" /><span>Enviando Solicitação...</span></Box> : 'Enviar Solicitação de Cadastro'}
-                    </Button>
-
-                    <Typography variant="caption" color="text.secondary" textAlign="center">
-                      Já tem acesso?{' '}
-                      <Typography component="span" variant="caption" color="primary.main" sx={{ cursor: 'pointer', fontWeight: 600 }} onClick={() => setModeTab('login')}>
-                        Clique aqui para entrar
-                      </Typography>
-                    </Typography>
-                  </Box>
-                </>
-              )}
+                <Button type="button" variant="outlined" fullWidth disabled={loading} onClick={handleGoogleLogin}
+                  startIcon={<svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.33 24 12 24z"/><path fill="#FBBC05" d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.17 0 9.98 0 12s.45 3.83 1.25 5.42l4.03-3.15z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.25 6.58l4.03-3.15c.95-2.83 3.6-4.98 6.72-4.98z"/></svg>}
+                  sx={{ py: 1, color: 'text.primary', borderColor: 'divider', fontWeight: 600, '&:hover': { borderColor: 'primary.main', bgcolor: alpha(theme.palette.primary.main, 0.04) } }}
+                >
+                  Entrar com Google
+                </Button>
+              </Box>
 
               {/* Rodapé legal */}
               <Box sx={{ mt: 3, textAlign: 'center' }}>
@@ -651,112 +482,161 @@ function LoginContent() {
                   <Typography component="span" variant="caption" color="primary.main" sx={{ cursor: 'pointer' }}>Privacidade</Typography>.
                 </Typography>
               </Box>
-</CardContent>
-           </Grid>
-         </Grid>
+            </CardContent>
+          </Grid>
+        </Grid>
 
-         {/* Password Recovery Dialog */}
-         <Dialog
-           open={forgotPasswordOpen}
-           onClose={handleCloseForgotPassword}
-           maxWidth="sm"
-           fullWidth
-           PaperProps={{ sx: { borderRadius: `${config.borderRadius}px` } }}
-         >
-           <DialogTitle sx={{ fontWeight: 700 }}>
-             {forgotPasswordSent ? 'E-mail Enviado!' : 'Recuperar Senha'}
-           </DialogTitle>
-           <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
-             {!forgotPasswordSent ? (
-               <>
-                 <Typography variant="body2" color="text.secondary">
-                   Informe seu e-mail corporativo para receber um link de redefinição de senha.
-                 </Typography>
-                 <TextField
-                   fullWidth
-                   size="small"
-                   label="E-mail Corporativo *"
-                   type="email"
-                   placeholder="usuario@empresa.com.br"
-                   value={forgotPasswordEmail}
-                   onChange={(e) => setForgotPasswordEmail(e.target.value)}
-                   required
-                   InputProps={{
-                     startAdornment: <InputAdornment position="start"><Mail size={18} color={theme.palette.text.secondary} /></InputAdornment>,
-                   }}
-                 />
-                 <Alert severity="info" sx={{ mt: 1 }}>
-                   <Typography variant="caption">
-                     O link de recuperação expira em 24 horas. Verifique também a pasta de spam.
-                   </Typography>
-                 </Alert>
-               </>
-             ) : (
-               <>
-                 <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, py: 2 }}>
-                   <Box
-                     sx={{
-                       width: 64,
-                       height: 64,
-                       borderRadius: '50%',
-                       bgcolor: 'success.light',
-                       color: 'success.main',
-                       display: 'flex',
-                       alignItems: 'center',
-                       justifyContent: 'center',
-                     }}
-                   >
-                     <CheckCircle2 size={32} />
-                   </Box>
-                   <Typography variant="h6" sx={{ fontWeight: 700, textAlign: 'center' }}>
-                     E-mail de recuperação enviado!
-                   </Typography>
-                   <Typography variant="body2" color="text.secondary" textAlign="center">
-                     Enviamos um link de redefinição de senha para <strong>{forgotPasswordEmail}</strong>.
-                     Verifique sua caixa de entrada (e a pasta de spam).
-                   </Typography>
-                 </Box>
-                 <Alert severity="info">
-                   <Typography variant="caption">
-                     O link expira em 24 horas. Se não receber o e-mail em alguns minutos, tente novamente.
-                   </Typography>
-                 </Alert>
-               </>
-             )}
-           </DialogContent>
-           <DialogActions sx={{ p: 2, pt: 0, justifyContent: 'flex-end' }}>
-             {!forgotPasswordSent ? (
-               <>
-                 <Button onClick={handleCloseForgotPassword} disabled={forgotPasswordLoading}>Cancelar</Button>
-                 <Button
-                   variant="contained"
-                   startIcon={<RotateCcw size={16} />}
-                   onClick={handleForgotPassword}
-                   disabled={forgotPasswordLoading || !forgotPasswordEmail.trim()}
-                 >
-                   {forgotPasswordLoading ? (
-                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                       <CircularProgress size={16} color="inherit" />
-                       <span>Enviando...</span>
-                     </Box>
-                   ) : (
-                     'Enviar Link de Recuperação'
-                   )}
-                 </Button>
-               </>
-             ) : (
-               <>
-                 <Button variant="outlined" onClick={handleResendRecoveryEmail} disabled={forgotPasswordLoading}>
-                   Reenviar E-mail
-                 </Button>
-                 <Button variant="contained" onClick={handleCloseForgotPassword}>
-                   Fechar
-                 </Button>
-               </>
-             )}
-           </DialogActions>
-         </Dialog>
-       </Card>
+        {/* Password Recovery Dialog */}
+        <Dialog
+          open={forgotPasswordOpen}
+          onClose={handleCloseForgotPassword}
+          maxWidth="sm"
+          fullWidth
+          PaperProps={{ sx: { borderRadius: `${config.borderRadius}px` } }}
+        >
+          <DialogTitle sx={{ fontWeight: 700 }}>
+            {forgotPasswordSent ? 'E-mail Enviado!' : 'Recuperar Senha'}
+          </DialogTitle>
+          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
+            {!forgotPasswordSent ? (
+              <>
+                <Typography variant="body2" color="text.secondary">
+                  Informe seu e-mail corporativo para receber um link de redefinição de senha.
+                </Typography>
+                <TextField
+                  fullWidth
+                  size="small"
+                  label="E-mail Corporativo *"
+                  type="email"
+                  placeholder="usuario@empresa.com.br"
+                  value={forgotPasswordEmail}
+                  onChange={(e) => setForgotPasswordEmail(e.target.value)}
+                  required
+                  InputProps={{
+                    startAdornment: <InputAdornment position="start"><Mail size={18} color={theme.palette.text.secondary} /></InputAdornment>,
+                  }}
+                />
+                <Alert severity="info" sx={{ mt: 1 }}>
+                  <Typography variant="caption">
+                    O link de recuperação expira em 24 horas. Verifique também a pasta de spam.
+                  </Typography>
+                </Alert>
+              </>
+            ) : (
+              <>
+                <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, py: 2 }}>
+                  <Box
+                    sx={{
+                      width: 64,
+                      height: 64,
+                      borderRadius: '50%',
+                      bgcolor: 'success.light',
+                      color: 'success.main',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <CheckCircle2 size={32} />
+                  </Box>
+                  <Typography variant="h6" sx={{ fontWeight: 700, textAlign: 'center' }}>
+                    E-mail de recuperação enviado!
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" textAlign="center">
+                    Enviamos um link de redefinição de senha para <strong>{forgotPasswordEmail}</strong>.
+                    Verifique sua caixa de entrada (e a pasta de spam).
+                  </Typography>
+                </Box>
+                <Alert severity="info">
+                  <Typography variant="caption">
+                    O link expira em 24 horas. Se não receber o e-mail em alguns minutos, tente novamente.
+                  </Typography>
+                </Alert>
+              </>
+            )}
+          </DialogContent>
+          <DialogActions sx={{ p: 2, pt: 0, justifyContent: 'flex-end' }}>
+            {!forgotPasswordSent ? (
+              <>
+                <Button onClick={handleCloseForgotPassword} disabled={forgotPasswordLoading}>Cancelar</Button>
+                <Button
+                  variant="contained"
+                  startIcon={<RotateCcw size={16} />}
+                  onClick={handleForgotPassword}
+                  disabled={forgotPasswordLoading || !forgotPasswordEmail.trim()}
+                >
+                  {forgotPasswordLoading ? (
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                      <CircularProgress size={16} color="inherit" />
+                      <span>Enviando...</span>
+                    </Box>
+                  ) : (
+                    'Enviar Link de Recuperação'
+                  )}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="outlined" onClick={handleResendRecoveryEmail} disabled={forgotPasswordLoading}>
+                  Reenviar E-mail
+                </Button>
+                <Button variant="contained" onClick={handleCloseForgotPassword}>
+                  Fechar
+                </Button>
+              </>
+            )}
+          </DialogActions>
+        </Dialog>
+
+        {/* Dialog Seleção de Empresa */}
+        <Dialog
+          open={selectingEmpresa}
+          onClose={() => setSelectingEmpresa(false)}
+          maxWidth="sm"
+          fullWidth
+          PaperProps={{ sx: { borderRadius: `${config.borderRadius}px` } }}
+        >
+          <DialogTitle sx={{ fontWeight: 700 }}>Selecionar Empresa</DialogTitle>
+          <DialogContent sx={{ pt: 1 }}>
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+              Selecione a empresa que deseja acessar:
+            </Typography>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+              {empresasDisponiveis.map((emp) => (
+                <Button
+                  key={emp.id}
+                  variant="outlined"
+                  fullWidth
+                  onClick={() => handleSelecionarEmpresa(emp.id)}
+                  sx={{
+                    textAlign: 'left',
+                    justifyContent: 'flex-start',
+                    borderColor: 'divider',
+                    '&:hover': { bgcolor: 'action.hover' },
+                  }}
+                >
+                  <Box sx={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
+                    <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                      {emp.nome}
+                    </Typography>
+                    <Chip
+                      label={emp.tipo_empresa === 'matriz' ? 'Matriz' : emp.tipo_empresa === 'filial' ? 'Filial' : emp.tipo_empresa || '-'}
+                      size="small"
+                      variant="outlined"
+                      sx={{ height: 18, fontSize: '0.65rem' }}
+                    />
+                  </Box>
+                </Button>
+              ))}
+            </Box>
+          </DialogContent>
+          <DialogActions sx={{ p: 2, pt: 0, justifyContent: 'flex-end' }}>
+            <Button variant="outlined" onClick={() => setSelectingEmpresa(false)}>
+              Cancelar
+            </Button>
+          </DialogActions>
+        </Dialog>
+      </Card>
     </Box>
   )
 }
