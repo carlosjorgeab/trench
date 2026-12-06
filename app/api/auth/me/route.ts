@@ -77,21 +77,25 @@ export async function GET(request: NextRequest) {
       empresaAtiva = true
     }
 
-    // Buscar empresas vinculadas ao usuário via usuarios_empresas
+    // Buscar empresas vinculadas ao usuário via usuario_empresas
     let empresasVinculadas: { id: number; nome: string; tipo_empresa: string | null; ativo: boolean }[] = []
 
     const { data: vinculos } = await supabase
-      .from('usuarios_empresas')
+      .from('usuario_empresas')
       .select('empresa_id, empresa_ativa')
       .eq('usuario_id', userData.id)
+
+    console.log('[DEBUG AUTH/ME] userData.id:', userData.id, 'vinculos:', vinculos)
+    console.log('Length de vinculos:', vinculos?.length)
 
     if (vinculos && vinculos.length > 0) {
       const empresaIds = vinculos.map((v: any) => v.empresa_id)
       const { data: empresas } = await supabase
         .from('empresas')
-        .select('id, nome, tipo, tipo_empresa, ativo')
+        .select('id, nome, tipo_empresa, ativo')
         .in('id', empresaIds)
-
+        console.log('Empresas:', empresas)
+    
       if (empresas && empresas.length > 0) {
         empresasVinculadas = empresas.map((e: any) => ({
           id: e.id,
@@ -100,16 +104,28 @@ export async function GET(request: NextRequest) {
           ativo: e.ativo !== false,
         }))
 
-        // Se o usuário tem empresas vinculadas mas o empresa_id atual não está entre elas (ou é 1 indevidamente),
-        // ajustar para a primeira empresa vinculada dele
-        const temVinculoAtual = empresasVinculadas.some(e => e.id === userData.empresa_id)
+        // Verificar se há uma empresa marcada como 'empresa_ativa = true'
+        const vinculoAtivo = vinculos.find((v: any) => v.empresa_ativa === true)
+        if (vinculoAtivo) {
+          const empresaEncontrada = empresasVinculadas.find(e => e.id === vinculoAtivo.empresa_id)
+          if (empresaEncontrada) {
+            empresaIdFinal = empresaEncontrada.id
+            empresaNome = empresaEncontrada.nome
+            empresaTipo = empresaEncontrada.tipo_empresa
+          }
+        }
+
+        // Se o usuário tem empresas vinculadas mas o empresa_id atual não está entre elas, ajustar para a primeira
+        const temVinculoAtual = empresasVinculadas.some(e => e.id === empresaIdFinal)
         if (!temVinculoAtual && empresasVinculadas.length > 0) {
           const empresaAtivaVinculo = empresasVinculadas[0]
           empresaIdFinal = empresaAtivaVinculo.id
           empresaNome = empresaAtivaVinculo.nome
           empresaTipo = empresaAtivaVinculo.tipo_empresa
+        }
 
-          // Atualizar no banco
+        // Sincronizar o usuario_id com a empresa ativa no banco
+        if (empresaIdFinal && empresaIdFinal !== userData.empresa_id) {
           await supabase
             .from('usuarios')
             .update({ empresa_id: empresaIdFinal })
@@ -118,9 +134,9 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Se ainda não definiu empresaIdFinal, usar fallback
+    // Se ainda não definiu empresaIdFinal, usar a primeira empresa vinculada ou o empresa_id atual
     if (!empresaIdFinal) {
-      empresaIdFinal = empresasVinculadas[0]?.id || userData.empresa_id || 1
+      empresaIdFinal = empresasVinculadas[0]?.id || userData.empresa_id || null
     }
 
     return NextResponse.json({

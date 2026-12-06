@@ -125,37 +125,38 @@ function LoginContent() {
         throw new Error('Sua conta está inativa. Entre em contato com o administrador.')
       }
 
-      // Buscar empresas vinculadas ao usuário para possível seleção
+      // Buscar empresas vinculadas ao usuário via usuario_empresas para possível seleção
       let empresasVinculadas: { id: number; nome: string; tipo_empresa: string | null; ativo: boolean }[] = []
-      if (appUser.empresa_id) {
-        const { data: vinculos } = await supabase
-          .from('usuarios_empresas')
-          .select('empresa_id')
-          .eq('usuario_id', authUser.id)
 
-        if (vinculos && vinculos.length > 0) {
-          const empresaIds = vinculos.map((v: any) => v.empresa_id)
-          const { data: empresas } = await supabase
-            .from('empresas')
-            .select('id, nome, tipo, ativo')
-            .in('id', empresaIds)
+      const { data: vinculos } = await supabase
+        .from('usuario_empresas')
+        .select('empresa_id')
+        .eq('usuario_id', authUser.id)
 
-          if (empresas) {
-            empresasVinculadas = empresas.map((e: any) => ({
-              id: e.id,
-              nome: e.nome,
-              tipo_empresa: e.tipo || null,
-              ativo: e.ativo ?? true,
-            }))
-          }
-        } else {
-          empresasVinculadas = [{
-            id: appUser.empresa_id,
-            nome: appUser.empresa_nome || '',
-            tipo_empresa: appUser.empresa_tipo || null,
-            ativo: true,
-          }]
+      if (vinculos && vinculos.length > 0) {
+        const empresaIds = vinculos.map((v: any) => v.empresa_id)
+        const { data: empresas } = await supabase
+          .from('empresas')
+          .select('id, nome, tipo, tipo_empresa, ativo')
+          .in('id', empresaIds)
+
+        if (empresas) {
+          empresasVinculadas = empresas.map((e: any) => ({
+            id: e.id,
+            nome: e.nome,
+            tipo_empresa: e.tipo_empresa || e.tipo || null,
+            ativo: e.ativo ?? true,
+          }))
         }
+      }
+
+      if (empresasVinculadas.length === 0 && appUser.empresa_id) {
+        empresasVinculadas = [{
+          id: appUser.empresa_id,
+          nome: appUser.empresa_nome || '',
+          tipo_empresa: appUser.empresa_tipo || null,
+          ativo: true,
+        }]
       }
 
       // Se há mais de uma empresa ativa, exigir seleção antes de entrar no app
@@ -250,14 +251,14 @@ function LoginContent() {
         .update({ empresa_id: empresaId })
         .eq('id', authUser?.id || '')
 
-      // Marcar como ativa no usuarios_empresas
+      // Marcar como ativa no usuario_empresas
       await supabase
-        .from('usuarios_empresas')
+        .from('usuario_empresas')
         .update({ empresa_ativa: false })
         .eq('usuario_id', authUser?.id || '')
 
       await supabase
-        .from('usuarios_empresas')
+        .from('usuario_empresas')
         .update({ empresa_ativa: true })
         .eq('usuario_id', authUser?.id || '')
         .eq('empresa_id', empresaId)

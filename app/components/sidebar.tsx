@@ -91,53 +91,48 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
   const [empresasVinculadas, setEmpresasVinculadas] = useState<{ id: number; nome: string; tipo_empresa: string | null; ativo: boolean }[]>([])
 
   useEffect(() => {
-    if (appUser?.empresa_id) {
-      supabase
-        .from('usuarios_empresas')
-        .select('empresa_id')
-        .eq('usuario_id', appUser.id)
-        .then(({ data: vinculos }) => {
-          if (vinculos && vinculos.length > 0) {
-            const empresaIds = vinculos.map((v: any) => v.empresa_id)
-            return supabase.from('empresas').select('id, nome, tipo, ativo').in('id', empresaIds)
-          }
-          return supabase.from('empresas').select('id, nome, tipo, ativo').eq('id', appUser.empresa_id)
-        })
-        .then(({ data: empresas }) => {
-          if (empresas) {
-            setEmpresasVinculadas(empresas.map((e: any) => ({
-              id: e.id,
-              nome: e.nome,
-              tipo_empresa: e.tipo || null,
-              ativo: e.ativo ?? true,
-            })))
-          }
-        })
-        .catch(() => {})
+    if (appUser?.empresas && appUser.empresas.length > 0) {
+      setEmpresasVinculadas(appUser.empresas)
+    } else if (appUser?.empresa_id) {
+      setEmpresasVinculadas([{
+        id: appUser.empresa_id,
+        nome: appUser.empresa_nome || 'Empresa',
+        tipo_empresa: appUser.empresa_tipo || 'filial',
+        ativo: true,
+      }])
     }
-  }, [appUser?.id, appUser?.empresa_id])
+  }, [appUser])
 
   const handleSelecionarEmpresaSidebar = async (empresaId: number) => {
     try {
+      // 1. Atualizar empresa ativa na tabela usuarios
       await supabase
         .from('usuarios')
         .update({ empresa_id: empresaId })
         .eq('id', appUser?.id || '')
 
+      // 2. Atualizar status de empresa ativa na tabela usuario_empresas
       await supabase
-        .from('usuarios_empresas')
+        .from('usuario_empresas')
         .update({ empresa_ativa: false })
         .eq('usuario_id', appUser?.id || '')
 
       await supabase
-        .from('usuarios_empresas')
+        .from('usuario_empresas')
         .update({ empresa_ativa: true })
         .eq('usuario_id', appUser?.id || '')
         .eq('empresa_id', empresaId)
 
-      await refreshAppUser(appUser?.id || '')
+      // 3. Atualizar o contexto global do usuário
+      if (appUser?.id) {
+        await refreshAppUser(appUser.id)
+      }
+
       setEmpresasDropdownOpen(false)
+
+      // 4. Redirecionar para o dashboard e forçar atualização completa da página
       router.push('/dashboard')
+      router.refresh()
     } catch (error) {
       console.error('Erro ao selecionar empresa:', error)
     }

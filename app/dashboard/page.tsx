@@ -128,36 +128,50 @@ interface Transaction {
 }
 
 function FinancialTicker() {
-  const indicators = [
+  const [indicators, setIndicators] = useState([
     { code: 'SELIC', value: '11.25% a.a.', variation: 0 },
-    { code: 'IBOV', value: '127.450', variation: 0.78 },
+    { code: 'USD/BRL', value: 'R$ 5,74', variation: 0.45 },
+    { code: 'EUR/BRL', value: 'R$ 6,08', variation: -0.20 },
+    { code: 'GBP/BRL', value: 'R$ 7,29', variation: 0.15 },
+    { code: 'BTC', value: 'R$ 560.000', variation: 2.45 },
+    { code: 'ETH', value: 'R$ 21.500', variation: 1.85 },
     { code: 'PETR4', value: 'R$ 38,40', variation: 1.25 },
     { code: 'VALE3', value: 'R$ 59,10', variation: -0.85 },
     { code: 'ITUB4', value: 'R$ 34,20', variation: 0.40 },
     { code: 'BBDC4', value: 'R$ 13,80', variation: -0.15 },
     { code: 'WEGE3', value: 'R$ 52,60', variation: 1.80 },
-    { code: 'BTC', value: '$ 96.400,00', variation: 2.45 },
-    { code: 'ETH', value: '$ 3.650,00', variation: 1.85 },
-    { code: 'SOL', value: '$ 210,50', variation: 4.10 },
-    { code: 'USD/BRL', value: 'R$ 5,74', variation: 0.45 },
-    { code: 'EUR/BRL', value: 'R$ 6,08', variation: -0.20 },
-    { code: 'GBP/BRL', value: 'R$ 7,29', variation: 0.15 },
-    { code: 'JPY/BRL', value: 'R$ 0,037', variation: -0.50 },
-    { code: 'CHF/BRL', value: 'R$ 6,48', variation: 0.10 },
-    { code: 'AUD/BRL', value: 'R$ 3,75', variation: -0.25 },
-    { code: 'CAD/BRL', value: 'R$ 4,12', variation: 0.30 },
-    { code: 'AAPL', value: '$ 228,50', variation: 1.45 },
-    { code: 'MSFT', value: '$ 420,10', variation: -0.30 },
-    { code: 'GOOGL', value: '$ 178,25', variation: 0.65 },
-    { code: 'AMZN', value: '$ 186,40', variation: 1.20 },
-    { code: 'META', value: '$ 540,80', variation: 2.10 },
-    { code: 'NVDA', value: '$ 128,90', variation: 3.45 },
-    { code: 'TSLA', value: '$ 245,30', variation: -1.15 },
-    { code: 'OURO (oz)', value: '$ 2.650,40', variation: 0.85 },
-    { code: 'PRATA (oz)', value: '$ 31,20', variation: -0.42 },
-    { code: 'BRENT', value: '$ 74,29', variation: 1.12 },
-    { code: 'WTI', value: '$ 70,54', variation: 0.95 },
-  ]
+    { code: 'IBOV', value: '127.450', variation: 0.78 },
+  ])
+
+  useEffect(() => {
+    fetch('https://economia.awesomeapi.com.br/json/last/USD-BRL,EUR-BRL,GBP-BRL,BTC-BRL')
+      .then(res => res.json())
+      .then(data => {
+        if (data) {
+          const usd = data.USDBRL
+          const eur = data.EURBRL
+          const gbp = data.GBPBRL
+          const btc = data.BTCBRL
+
+          setIndicators(prev => prev.map(item => {
+            if (item.code === 'USD/BRL' && usd) {
+              return { ...item, value: `R$ ${parseFloat(usd.bid).toFixed(2)}`, variation: parseFloat(usd.pctChange) }
+            }
+            if (item.code === 'EUR/BRL' && eur) {
+              return { ...item, value: `R$ ${parseFloat(eur.bid).toFixed(2)}`, variation: parseFloat(eur.pctChange) }
+            }
+            if (item.code === 'GBP/BRL' && gbp) {
+              return { ...item, value: `R$ ${parseFloat(gbp.bid).toFixed(2)}`, variation: parseFloat(gbp.pctChange) }
+            }
+            if (item.code === 'BTC' && btc) {
+              return { ...item, value: `R$ ${parseFloat(btc.bid).toLocaleString('pt-BR', { maximumFractionDigits: 0 })}`, variation: parseFloat(btc.pctChange) }
+            }
+            return item
+          }))
+        }
+      })
+      .catch(() => {})
+  }, [])
 
   return (
     <Box
