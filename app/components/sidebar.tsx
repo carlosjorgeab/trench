@@ -105,32 +105,30 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
 
   const handleSelecionarEmpresaSidebar = async (empresaId: number) => {
     try {
-      // 1. Atualizar empresa ativa na tabela usuarios
-      await supabase
-        .from('usuarios')
-        .update({ empresa_id: empresaId })
-        .eq('id', appUser?.id || '')
+      const { data: { session } } = await supabase.auth.getSession()
+      const headers = {
+        'Content-Type': 'application/json',
+        ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+      }
 
-      // 2. Atualizar status de empresa ativa na tabela usuario_empresas
-      await supabase
-        .from('usuario_empresas')
-        .update({ empresa_ativa: false })
-        .eq('usuario_id', appUser?.id || '')
+      const res = await fetch('/api/usuarios/empresa-ativa', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ empresa_id: empresaId }),
+      })
+      const json = await res.json()
 
-      await supabase
-        .from('usuario_empresas')
-        .update({ empresa_ativa: true })
-        .eq('usuario_id', appUser?.id || '')
-        .eq('empresa_id', empresaId)
+      if (!json.success) {
+        console.error('Erro ao trocar empresa:', json.error)
+        return
+      }
 
-      // 3. Atualizar o contexto global do usuário
+      // Atualizar o contexto global do usuário
       if (appUser?.id) {
         await refreshAppUser(appUser.id)
       }
 
       setEmpresasDropdownOpen(false)
-
-      // 4. Redirecionar para o dashboard e forçar atualização completa da página
       router.push('/dashboard')
       router.refresh()
     } catch (error) {

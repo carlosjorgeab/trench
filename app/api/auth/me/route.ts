@@ -85,16 +85,12 @@ export async function GET(request: NextRequest) {
       .select('empresa_id, empresa_ativa')
       .eq('usuario_id', userData.id)
 
-    console.log('[DEBUG AUTH/ME] userData.id:', userData.id, 'vinculos:', vinculos)
-    console.log('Length de vinculos:', vinculos?.length)
-
     if (vinculos && vinculos.length > 0) {
       const empresaIds = vinculos.map((v: any) => v.empresa_id)
       const { data: empresas } = await supabase
         .from('empresas')
         .select('id, nome, tipo_empresa, ativo')
         .in('id', empresaIds)
-        console.log('Empresas:', empresas)
     
       if (empresas && empresas.length > 0) {
         empresasVinculadas = empresas.map((e: any) => ({
@@ -104,28 +100,19 @@ export async function GET(request: NextRequest) {
           ativo: e.ativo !== false,
         }))
 
-        // Verificar se há uma empresa marcada como 'empresa_ativa = true'
-        const vinculoAtivo = vinculos.find((v: any) => v.empresa_ativa === true)
-        if (vinculoAtivo) {
-          const empresaEncontrada = empresasVinculadas.find(e => e.id === vinculoAtivo.empresa_id)
-          if (empresaEncontrada) {
-            empresaIdFinal = empresaEncontrada.id
-            empresaNome = empresaEncontrada.nome
-            empresaTipo = empresaEncontrada.tipo_empresa
-          }
-        }
+        // Priorizar rigorosamente o empresa_id atual gravado na tabela usuarios (escolha do usuário)
+        const empresaAtualVinculada = empresasVinculadas.find(e => e.id === userData.empresa_id)
+        if (empresaAtualVinculada) {
+          empresaIdFinal = empresaAtualVinculada.id
+          empresaNome = empresaAtualVinculada.nome
+          empresaTipo = empresaAtualVinculada.tipo_empresa
+        } else {
+          // Se o empresa_id atual não estiver nos vínculos, usar o primeiro vínculo disponível
+          const primeiraEmpresa = empresasVinculadas[0]
+          empresaIdFinal = primeiraEmpresa.id
+          empresaNome = primeiraEmpresa.nome
+          empresaTipo = primeiraEmpresa.tipo_empresa
 
-        // Se o usuário tem empresas vinculadas mas o empresa_id atual não está entre elas, ajustar para a primeira
-        const temVinculoAtual = empresasVinculadas.some(e => e.id === empresaIdFinal)
-        if (!temVinculoAtual && empresasVinculadas.length > 0) {
-          const empresaAtivaVinculo = empresasVinculadas[0]
-          empresaIdFinal = empresaAtivaVinculo.id
-          empresaNome = empresaAtivaVinculo.nome
-          empresaTipo = empresaAtivaVinculo.tipo_empresa
-        }
-
-        // Sincronizar o usuario_id com a empresa ativa no banco
-        if (empresaIdFinal && empresaIdFinal !== userData.empresa_id) {
           await supabase
             .from('usuarios')
             .update({ empresa_id: empresaIdFinal })
