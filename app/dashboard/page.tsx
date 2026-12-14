@@ -295,7 +295,7 @@ export default function DashboardPage() {
   }
 
   const fetchDashboardData = async () => {
-    const isSystemAdmin = appUser?.perfil === 'admin_sistema' || appUser?.perfil === 'admin'
+    const isSystemAdmin = appUser?.perfil === 'admin_sistema'
     if (!appUser?.empresa_id && !isSystemAdmin) {
       setError('Empresa não vinculada ao usuário')
       setLoading(false)
@@ -416,7 +416,7 @@ export default function DashboardPage() {
     )
   }
 
-  const isSystemAdmin = appUser?.perfil === 'admin_sistema' || appUser?.perfil === 'admin'
+  const isSystemAdmin = appUser?.perfil === 'admin_sistema'
 
   if (!appUser.empresa_id && !isSystemAdmin) {
     return (

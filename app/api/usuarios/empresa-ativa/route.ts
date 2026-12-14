@@ -38,14 +38,14 @@ export async function POST(request: NextRequest) {
 
     if (userError) throw userError
 
-    // 2. Atualizar usuario_empresas
+    // 2. Atualizar usuarios_empresas
     await supabaseAdmin
-      .from('usuario_empresas')
+      .from('usuarios_empresas')
       .update({ empresa_ativa: false })
       .eq('usuario_id', user.id)
 
     await supabaseAdmin
-      .from('usuario_empresas')
+      .from('usuarios_empresas')
       .update({ empresa_ativa: true })
       .eq('usuario_id', user.id)
       .eq('empresa_id', empIdNum)

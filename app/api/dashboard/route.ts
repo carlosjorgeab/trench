@@ -23,7 +23,7 @@ async function getEmpresaId(request: NextRequest): Promise<{ empresaId: number |
       .select('empresa_id, perfil')
       .eq('id', userId)
       .maybeSingle()
-    const isSystemAdmin = user?.perfil === 'admin_sistema' || user?.perfil === 'admin'
+    const isSystemAdmin = user?.perfil === 'admin_sistema'
     return { empresaId: user?.empresa_id || null, isSystemAdmin }
   }
   return { empresaId: null, isSystemAdmin: false }

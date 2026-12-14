@@ -125,11 +125,11 @@ function LoginContent() {
         throw new Error('Sua conta está inativa. Entre em contato com o administrador.')
       }
 
-      // Buscar empresas vinculadas ao usuário via usuario_empresas para possível seleção
+      // Buscar empresas vinculadas ao usuário via usuarios_empresas para possível seleção
       let empresasVinculadas: { id: number; nome: string; tipo_empresa: string | null; ativo: boolean }[] = []
 
       const { data: vinculos } = await supabase
-        .from('usuario_empresas')
+        .from('usuarios_empresas')
         .select('empresa_id')
         .eq('usuario_id', authUser.id)
 
@@ -251,14 +251,14 @@ function LoginContent() {
         .update({ empresa_id: empresaId })
         .eq('id', authUser?.id || '')
 
-      // Marcar como ativa no usuario_empresas
+      // Marcar como ativa no usuarios_empresas
       await supabase
-        .from('usuario_empresas')
+        .from('usuarios_empresas')
         .update({ empresa_ativa: false })
         .eq('usuario_id', authUser?.id || '')
 
       await supabase
-        .from('usuario_empresas')
+        .from('usuarios_empresas')
         .update({ empresa_ativa: true })
         .eq('usuario_id', authUser?.id || '')
         .eq('empresa_id', empresaId)

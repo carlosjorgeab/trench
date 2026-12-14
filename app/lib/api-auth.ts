@@ -164,7 +164,7 @@ export async function autorizarRequisicao(
     }
   }
 
-  const isSystemAdmin = appUser.perfil === 'admin_sistema' || appUser.perfil === 'admin'
+  const isSystemAdmin = appUser.perfil === 'admin_sistema'
 
   // Resolver empresa_id da requisição
   let empresaId = empresaIdOverride ?? null
@@ -190,10 +190,10 @@ export async function autorizarRequisicao(
       }
     }
 
-    // Se a requisição informou empresa_id diferente da corrente, verificar vínculo via usuario_empresas
+    // Se a requisição informou empresa_id diferente da corrente, verificar vínculo via usuarios_empresas
     if (empresaId !== null && empresaId !== undefined && appUser.empresa_id !== null && empresaId !== appUser.empresa_id) {
       const { data: vinculo } = await supabaseAdmin
-        .from('usuario_empresas')
+        .from('usuarios_empresas')
         .select('empresa_id')
         .eq('usuario_id', usuario.id)
         .eq('empresa_id', empresaId)

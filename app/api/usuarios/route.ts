@@ -111,10 +111,10 @@ export async function POST(request: NextRequest) {
     const permissoesData = modulosPermissoes.map((modulo: string) => ({
       usuario_id: authUserId,
       modulo,
-      visualizar: modulo !== 'acesso' || (perfil === 'admin' || perfil === 'admin_sistema'),
+      visualizar: modulo !== 'acesso' || perfil === 'admin_sistema',
       criar: modulo !== 'acesso' && modulo !== 'configuracao',
       editar: modulo !== 'acesso' && modulo !== 'configuracao',
-      deletar: (perfil === 'admin' || perfil === 'admin_sistema') && modulo !== 'acesso' && modulo !== 'configuracao',
+      deletar: perfil === 'admin_sistema' && modulo !== 'acesso' && modulo !== 'configuracao',
       exportar: modulo !== 'acesso'
     }))
 
@@ -254,7 +254,7 @@ export async function DELETE(request: NextRequest) {
 }
 
 function getDefaultPermissions(perfil: string) {
-  const modules = [
+  const allModules = [
     'dashboard',
     'financeiro',
     'prestacao',
@@ -264,9 +264,8 @@ function getDefaultPermissions(perfil: string) {
     'configuracao'
   ]
 
-  if (perfil === 'admin') return modules
-  if (perfil === 'gestor') return modules.filter(m => m !== 'acesso' && m !== 'configuracao')
-  if (perfil === 'analista') return ['dashboard', 'financeiro', 'prestacao', 'cotacao', 'cadastros']
-  if (perfil === 'operador') return ['financeiro', 'cadastros']
-  return ['dashboard', 'cotacao'] // leitor
+  if (perfil === 'admin_sistema') return allModules
+  if (perfil === 'admin_empresa') return allModules.filter(m => m !== 'acesso' && m !== 'configuracao')
+  // perfil 'usuario': apenas módulos com permissões atribuídas individualmente
+  return []
 }

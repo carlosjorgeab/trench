@@ -77,11 +77,11 @@ export async function GET(request: NextRequest) {
       empresaAtiva = true
     }
 
-    // Buscar empresas vinculadas ao usuário via usuario_empresas
+    // Buscar empresas vinculadas ao usuário via usuarios_empresas
     let empresasVinculadas: { id: number; nome: string; tipo_empresa: string | null; ativo: boolean }[] = []
 
     const { data: vinculos } = await supabase
-      .from('usuario_empresas')
+      .from('usuarios_empresas')
       .select('empresa_id, empresa_ativa')
       .eq('usuario_id', userData.id)
 

@@ -52,8 +52,6 @@ import {
   Edit,
   Trash2,
   KeyRound,
-  Building,
-  Building2,
   UserPlus,
   CheckCircle2,
   Lock,
@@ -65,14 +63,14 @@ import {
 } from 'lucide-react'
 import { useThemeConfig } from '../lib/theme-config-context'
 import { useAppUser } from '../lib/user-context'
+import { getValidAuthHeader } from '../lib/supabase-auth-helper'
+import { useSupabase } from '../lib/supabase-context'
 
 interface UserItem {
   id: string
   nome: string
   email: string
   perfil: string
-  empresa_id: number | null
-  empresa_nome: string | null
   ativo: boolean
   created_at: string
 }
@@ -86,16 +84,6 @@ interface ModulePermission {
   editar: boolean
   excluir: boolean
   exportar: boolean
-}
-
-interface CompanyOption {
-  id: number
-  nome: string
-  cnpj: string | null
-  email: string | null
-  telefone: string | null
-  tipo: string | null
-  ativo: boolean | null
 }
 
 const initialModules: ModulePermission[] = [
@@ -172,24 +160,23 @@ const initialModules: ModulePermission[] = [
 ]
 
 const roleLabels: Record<string, { label: string; color: 'primary' | 'secondary' | 'info' | 'warning' | 'default' | 'success' | 'error' }> = {
-  admin: { label: 'Administrador', color: 'primary' },
   admin_sistema: { label: 'Admin Sistema', color: 'error' },
   admin_empresa: { label: 'Admin Empresa', color: 'primary' },
-  gestor: { label: 'Gestor Financeiro', color: 'info' },
-  analista: { label: 'Analista Pleno', color: 'secondary' },
-  operador: { label: 'Operador', color: 'warning' },
   usuario: { label: 'Usuário', color: 'default' },
-  leitor: { label: 'Somente Leitura', color: 'default' },
 }
 
 export default function AcessoPage() {
   const theme = useTheme()
   const { config } = useThemeConfig()
   const { appUser } = useAppUser()
+  const { supabase } = useSupabase()
+
+  const getAuthHeaders = async () => {
+    return await getValidAuthHeader(supabase)
+  }
 
   // State
   const [users, setUsers] = useState<UserItem[]>([])
-  const [companies, setCompanies] = useState<CompanyOption[]>([])
   const [modules, setModules] = useState<ModulePermission[]>(initialModules)
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedRoleFilter, setSelectedRoleFilter] = useState('todos')
@@ -208,7 +195,6 @@ export default function AcessoPage() {
     email: '',
     password: '',
     perfil: 'usuario',
-    empresa_id: '',
     ativo: true,
   })
 
@@ -220,11 +206,8 @@ export default function AcessoPage() {
   // Fetch data
   const fetchUsers = async () => {
     try {
-      // Administradores do sistema veem todos os usuários; outros veem apenas os da sua empresa
-      const isSystemAdmin = appUser?.perfil === 'admin_sistema' || appUser?.perfil === 'admin'
-      const empresaId = isSystemAdmin ? '' : appUser?.empresa_id
-      const url = empresaId ? `/api/usuarios?empresa_id=${empresaId}` : '/api/usuarios'
-      const res = await fetch(url)
+      const headers = await getAuthHeaders()
+      const res = await fetch('/api/usuarios', { headers })
       const json = await res.json()
       if (json.success) {
         setUsers(json.data.map((u: any) => ({
@@ -232,8 +215,6 @@ export default function AcessoPage() {
           nome: u.nome,
           email: u.email,
           perfil: u.perfil || 'usuario',
-          empresa_id: u.empresa_id,
-          empresa_nome: u.empresas?.nome || null,
           ativo: u.ativo,
           created_at: u.created_at,
         })))
@@ -243,30 +224,9 @@ export default function AcessoPage() {
     }
   }
 
-  const fetchCompanies = async () => {
-    try {
-      const res = await fetch('/api/empresas')
-      const json = await res.json()
-      if (json.success) {
-        setCompanies(json.data.map((c: any) => ({
-          id: c.id,
-          nome: c.nome,
-          cnpj: c.cnpj || null,
-          email: c.email || null,
-          telefone: c.telefone || null,
-          tipo: c.tipo || null,
-          ativo: c.ativo,
-        })))
-      }
-    } catch (error) {
-      console.error('Erro ao buscar empresas:', error)
-    }
-  }
-
   useEffect(() => {
     fetchUsers()
-    fetchCompanies()
-  }, [])
+  }, [appUser])
 
   const showSnackbar = (message: string, severity: 'success' | 'error' = 'success') => {
     setSnackbarMessage(message)
@@ -282,13 +242,13 @@ export default function AcessoPage() {
         email: userToEdit.email,
         password: '',
         perfil: userToEdit.perfil,
-        empresa_id: userToEdit.empresa_id?.toString() || '',
         ativo: userToEdit.ativo,
       })
 
       // Carregar permissões existentes do usuário
       try {
-        const res = await fetch(`/api/permissoes?usuario_id=${userToEdit.id}`)
+        const headers = await getAuthHeaders()
+        const res = await fetch(`/api/permissoes?usuario_id=${userToEdit.id}`, { headers })
         const json = await res.json()
         if (json.success) {
           const perms: Record<string, ModulePermission> = {}
@@ -314,7 +274,6 @@ export default function AcessoPage() {
         }
       } catch (error) {
         console.error('Erro ao carregar permissões:', error)
-        applyDialogPermissionPreset('clear')
       }
     } else {
       setEditingUserId(null)
@@ -323,58 +282,44 @@ export default function AcessoPage() {
         email: '',
         password: '',
         perfil: 'usuario',
-        empresa_id: companies[0]?.id?.toString() || '',
         ativo: true,
       })
-      // Inicializar com presets de "Usuário Padrão"
-      applyDialogPermissionPreset('leitor')
+      setDialogPermissions({})
     }
     setUserDialogOpen(true)
   }
 
   const handleSaveUser = async () => {
-    if (!userForm.nome || !userForm.email || !userForm.empresa_id) {
-      showSnackbar('Preencha os campos obrigatórios (Nome, E-mail, Empresa).', 'error')
-      return
-    }
-    if (!editingUserId && !userForm.password) {
-      showSnackbar('Senha é obrigatória para novo usuário.', 'error')
-      return
-    }
-
     setLoading(true)
     try {
+      const method = editingUserId ? 'PUT' : 'POST'
       const body = {
-        nome: userForm.nome,
-        email: userForm.email,
-        empresa_id: parseInt(userForm.empresa_id),
+        ...(editingUserId ? { id: editingUserId } : {}),
+        nome: userForm.nome.trim(),
+        email: userForm.email.trim(),
+        ...(userForm.password ? { password: userForm.password } : {}),
         perfil: userForm.perfil,
         ativo: userForm.ativo,
-        ...(userForm.password && { password: userForm.password }),
-        ...(editingUserId && { id: editingUserId }),
       }
 
-      const method = editingUserId ? 'PUT' : 'POST'
+      const headers = await getAuthHeaders()
       const res = await fetch('/api/usuarios', {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(body),
       })
       const json = await res.json()
-
       if (json.success) {
-        showSnackbar(editingUserId ? 'Usuário atualizado com sucesso!' : 'Usuário criado com sucesso!')
-
-        // Salvar permissões granulares por módulo
-        const userId = editingUserId || json.data?.id
-        if (userId && dialogPermissions) {
-          const permissaoPromises = Object.values(dialogPermissions).map((perm) =>
-            fetch('/api/permissoes', {
+        // Salvar permissões granulares se houver
+        if (dialogPermissions && Object.keys(dialogPermissions).length > 0) {
+          const permissaoPromises = Object.entries(dialogPermissions).map(async ([modulo, perm]) => {
+            const permHeaders = await getAuthHeaders()
+            await fetch('/api/permissoes', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: { ...permHeaders, 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                usuario_id: userId,
-                modulo: perm.id,
+                usuario_id: editingUserId || json.data?.id,
+                modulo,
                 visualizar: perm.visualizar,
                 criar: perm.criar,
                 editar: perm.editar,
@@ -382,7 +327,7 @@ export default function AcessoPage() {
                 exportar: perm.exportar,
               }),
             })
-          )
+          })
           await Promise.all(permissaoPromises)
         }
 
@@ -401,9 +346,10 @@ export default function AcessoPage() {
 
   const handleToggleUserActive = async (id: string, currentActive: boolean) => {
     try {
+      const headers = await getAuthHeaders()
       const res = await fetch('/api/usuarios', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ id, ativo: !currentActive }),
       })
       const json = await res.json()
@@ -419,7 +365,8 @@ export default function AcessoPage() {
   const handleDeleteUser = async (id: string) => {
     if (!confirm('Deseja realmente remover este usuário do sistema?')) return
     try {
-      const res = await fetch(`/api/usuarios?id=${id}`, { method: 'DELETE' })
+      const headers = await getAuthHeaders()
+      const res = await fetch(`/api/usuarios?id=${id}`, { method: 'DELETE', headers })
       const json = await res.json()
       if (json.success) {
         showSnackbar('Usuário excluído com sucesso.')
@@ -430,15 +377,12 @@ export default function AcessoPage() {
     }
   }
 
-  const applyDialogPermissionPreset = (preset: 'admin' | 'gestor' | 'leitor' | 'clear') => {
+  const applyDialogPermissionPreset = (preset: 'admin' | 'leitor' | 'clear') => {
     const newPerms: Record<string, ModulePermission> = {}
     initialModules.forEach((m) => {
       let perms = { ...m }
       if (preset === 'admin') {
         perms = { ...m, visualizar: true, criar: true, editar: true, excluir: true, exportar: true }
-      } else if (preset === 'gestor') {
-        const isSecurity = m.id === 'acesso'
-        perms = { ...m, visualizar: true, criar: !isSecurity, editar: !isSecurity, excluir: false, exportar: true }
       } else if (preset === 'leitor') {
         perms = { ...m, visualizar: true, criar: false, editar: false, excluir: false, exportar: false }
       } else {
@@ -460,22 +404,11 @@ export default function AcessoPage() {
     )
   }
 
-  const applyPermissionPreset = (preset: 'admin' | 'gestor' | 'leitor' | 'clear') => {
+  const applyPermissionPreset = (preset: 'admin' | 'leitor' | 'clear') => {
     setModules((prev) =>
       prev.map((m) => {
         if (preset === 'admin') {
           return { ...m, visualizar: true, criar: true, editar: true, excluir: true, exportar: true }
-        }
-        if (preset === 'gestor') {
-          const isSecurity = m.id === 'acesso'
-          return {
-            ...m,
-            visualizar: true,
-            criar: !isSecurity,
-            editar: !isSecurity,
-            excluir: false,
-            exportar: true,
-          }
         }
         if (preset === 'leitor') {
           return { ...m, visualizar: true, criar: false, editar: false, excluir: false, exportar: false }
@@ -483,28 +416,29 @@ export default function AcessoPage() {
         return { ...m, visualizar: false, criar: false, editar: false, excluir: false, exportar: false }
       })
     )
-    showSnackbar(`Predefinição "${preset.toUpperCase()}" aplicada à matriz!`)
   }
 
   const handleSavePermissions = async () => {
     if (!selectedUserForPerms) return
     try {
-      // Salvar permissões para o usuário selecionado
-      for (const m of modules) {
-        await fetch('/api/permissoes', {
+      const authHeaders = await getAuthHeaders()
+      const permissaoPromises = Object.entries(modules).map(([modulo, perm]) => {
+        return fetch('/api/permissoes', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
           body: JSON.stringify({
             usuario_id: selectedUserForPerms,
-            modulo: m.id,
-            visualizar: m.visualizar,
-            criar: m.criar,
-            editar: m.editar,
-            deletar: m.excluir,
-            exportar: m.exportar,
+            modulo: perm.id,
+            visualizar: perm.visualizar,
+            criar: perm.criar,
+            editar: perm.editar,
+            deletar: perm.excluir,
+            exportar: perm.exportar,
           }),
         })
-      }
+      })
+      await Promise.all(permissaoPromises)
+      setSelectedUserForPerms(null)
       showSnackbar('Permissões salvas com sucesso!')
     } catch (error) {
       console.error('Erro ao salvar permissões:', error)
@@ -513,206 +447,150 @@ export default function AcessoPage() {
   }
 
   const filteredUsers = users.filter((u) => {
-    const matchesSearch =
-      u.nome.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.email.toLowerCase().includes(searchTerm.toLowerCase())
-    const matchesRole = selectedRoleFilter === 'todos' || u.perfil === selectedRoleFilter
-    return matchesSearch && matchesRole
+    if (searchTerm && !u.nome.toLowerCase().includes(searchTerm.toLowerCase()) && !u.email.toLowerCase().includes(searchTerm.toLowerCase())) {
+      return false
+    }
+    if (selectedRoleFilter !== 'todos' && u.perfil !== selectedRoleFilter) {
+      return false
+    }
+    return true
   })
-
-  const selectedUser = users.find((u) => u.id === selectedUserForPerms)
 
   return (
     <AppShell
-      title="Gestão de Usuários & Permissões"
-      subtitle="Controle de acessos, multi-empresa e matriz de permissões granulares por módulo"
-      breadcrumbs={[
-        { label: 'Início', href: '/dashboard' },
-        { label: 'Administração' },
-        { label: 'Usuários & Permissões' },
-      ]}
-      actions={
-        <Box sx={{ display: 'flex', gap: 1 }}>
-          <Button
-            variant="contained"
-            startIcon={<UserPlus size={16} />}
-            onClick={() => handleOpenUserDialog()}
-            size="small"
-          >
-            Novo Usuário
-          </Button>
-        </Box>
-      }
+      title="Gestão de Usuários"
+      subtitle="Cadastro de usuários e matriz de permissões por módulo"
+      breadcrumbs={[{ label: 'Início', href: '/dashboard' }, { label: 'Gestão', href: '/acesso' }]}
     >
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-        {/* Tabs */}
-        <Paper elevation={0} sx={{ bgcolor: alpha(theme.palette.divider, 0.2), p: 0.5, borderRadius: `${config.borderRadius}px`, mb: 2 }}>
-          <Tabs
-            value={activeTab}
-            onChange={(_, val) => setActiveTab(val)}
-            variant="fullWidth"
-            sx={{ minHeight: 42, '& .MuiTab-root': { minHeight: 42, py: 1, fontWeight: 600, fontSize: '0.88rem', borderRadius: `${config.borderRadius - 2}px`, textTransform: 'none' } }}
-          >
-            <Tab icon={<Users />} label="Usuários" />
-            <Tab icon={<Building2 />} label="Empresas" />
-          </Tabs>
-        </Paper>
+      <Snackbar
+        open={snackbarOpen}
+        autoHideDuration={4000}
+        onClose={() => setSnackbarOpen(false)}
+        message={snackbarMessage}
+      />
 
-        {/* Tab 0: Usuários */}
-        {activeTab === 0 && (
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-            {/* KPI Summary Cards */}
-            <Grid container spacing={2}>
-              <Grid item xs={12} sm={6} md={3}>
-                <Paper elevation={0} sx={{ p: 2, borderRadius: `${config.borderRadius}px`, border: '1px solid', borderColor: 'divider' }}>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>USUÁRIOS CADASTRADOS</Typography>
-                  <Typography variant="h4" sx={{ fontWeight: 700, my: 0.5 }}>{users.length}</Typography>
-                  <Typography variant="caption" color="success.main" sx={{ fontWeight: 600 }}>{users.filter((u) => u.ativo).length} ativos</Typography>
-                </Paper>
-              </Grid>
-              <Grid item xs={12} sm={6} md={3}>
-                <Paper elevation={0} sx={{ p: 2, borderRadius: `${config.borderRadius}px`, border: '1px solid', borderColor: 'divider' }}>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>ADMINISTRADORES</Typography>
-                  <Typography variant="h4" sx={{ fontWeight: 700, my: 0.5 }}>{users.filter((u) => u.perfil === 'admin' || u.perfil === 'admin_sistema').length}</Typography>
-                  <Typography variant="caption" color="text.secondary">Acesso global irrestrito</Typography>
-                </Paper>
-              </Grid>
-              <Grid item xs={12} sm={6} md={3}>
-                <Paper elevation={0} sx={{ p: 2, borderRadius: `${config.borderRadius}px`, border: '1px solid', borderColor: 'divider' }}>
-                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>EMPRESAS</Typography>
-                  <Typography variant="h4" sx={{ fontWeight: 700, my: 0.5 }}>{companies.length}</Typography>
-                  <Typography variant="caption" color="text.secondary">Empresas no grupo</Typography>
-                </Paper>
-              </Grid>
-            </Grid>
-
-            {/* Tabela de Usuários */}
-            <Card elevation={0}>
-              <Box sx={{ p: 2, borderBottom: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2 }}>
-                <Box>
-                  <Typography variant="h6" sx={{ fontWeight: 700 }}>Usuários do Sistema</Typography>
-                  <Typography variant="caption" color="text.secondary">Gerencie contas de colaboradores, cargos e atribuição multi-empresa</Typography>
-                </Box>
-                <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
-                  <TextField size="small" placeholder="Buscar por nome ou e-mail..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} InputProps={{ startAdornment: <InputAdornment position="start"><Search size={16} /></InputAdornment> }} sx={{ width: 260 }} />
-                  <FormControl size="small" sx={{ width: 180 }}>
-                    <InputLabel id="filter-role-label">Filtrar por Perfil</InputLabel>
-                    <Select labelId="filter-role-label" label="Filtrar por Perfil" value={selectedRoleFilter} onChange={(e) => setSelectedRoleFilter(e.target.value)}>
-                      <MenuItem value="todos">Todos os Perfis</MenuItem>
-                      <MenuItem value="admin_sistema">Admin Sistema</MenuItem>
-                      <MenuItem value="admin_empresa">Admin Empresa</MenuItem>
-                      <MenuItem value="admin">Administrador</MenuItem>
-                      <MenuItem value="gestor">Gestor Financeiro</MenuItem>
-                      <MenuItem value="analista">Analista</MenuItem>
-                      <MenuItem value="operador">Operador</MenuItem>
-                      <MenuItem value="usuario">Usuário</MenuItem>
-                      <MenuItem value="leitor">Somente Leitura</MenuItem>
-                    </Select>
-                  </FormControl>
-                </Box>
+      <Grid container sx={{ py: 2 }}>
+        <Grid item xs={12}>
+          <Card>
+            <CardContent sx={{ pb: 1 }}>
+              <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', mb: 2 }}>
+                <TextField
+                  fullWidth
+                  size="small"
+                  label="Buscar por nome ou e-mail"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  sx={{ maxWidth: 400 }}
+                />
+                <FormControl fullWidth size="small">
+                  <InputLabel>Perfil</InputLabel>
+                  <Select
+                    value={selectedRoleFilter}
+                    label="Perfil"
+                    onChange={(e) => setSelectedRoleFilter(e.target.value)}
+                  >
+                    <MenuItem value="todos">Todos</MenuItem>
+                    <MenuItem value="admin_sistema">Admin Sistema</MenuItem>
+                    <MenuItem value="admin_empresa">Admin Empresa</MenuItem>
+                    <MenuItem value="usuario">Usuário</MenuItem>
+                  </Select>
+                </FormControl>
+                <Button variant="contained" startIcon={<UserPlus />} size="large" onClick={() => handleOpenUserDialog()}>
+                  Novo Usuário
+                </Button>
               </Box>
-
               <TableContainer>
-                <Table>
+                <Table size="small">
                   <TableHead>
                     <TableRow>
                       <TableCell>Usuário</TableCell>
-                      <TableCell>Empresa</TableCell>
                       <TableCell>Perfil</TableCell>
-                      <TableCell>Status</TableCell>
-                      <TableCell align="center">Permissões</TableCell>
-                      <TableCell align="right">Ações</TableCell>
+                      <TableCell>Ativo</TableCell>
+                      <TableCell align="center">Ações</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {filteredUsers.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={6} align="center" sx={{ py: 4 }}>
-                          <Typography color="text.secondary">Nenhum usuário encontrado.</Typography>
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      filteredUsers.map((user) => {
-                        const roleInfo = roleLabels[user.perfil] || { label: user.perfil, color: 'default' }
-                        const isSelected = selectedUserForPerms === user.id
-                        return (
-                          <TableRow key={user.id} hover sx={{ bgcolor: isSelected ? alpha(theme.palette.primary.main, 0.04) : 'inherit' }}>
-                            <TableCell>
-                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                                <Avatar sx={{ width: 36, height: 36, bgcolor: 'primary.main', fontWeight: 700, fontSize: '0.85rem' }}>{user.nome.charAt(0)}</Avatar>
-                                <Box>
-                                  <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{user.nome}</Typography>
-                                  <Typography variant="caption" color="text.secondary">{user.email}</Typography>
-                                </Box>
+                    {filteredUsers.length > 0 ? filteredUsers.map((user) => {
+                      const roleInfo = roleLabels[user.perfil] || { label: user.perfil, color: 'default' }
+                      const isSelected = selectedUserForPerms === user.id
+                      return (
+                        <TableRow key={user.id} hover sx={{ bgcolor: isSelected ? alpha(theme.palette.primary.main, 0.04) : 'inherit' }}>
+                          <TableCell>
+                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                              <Avatar sx={{ width: 36, height: 36, bgcolor: 'primary.main', fontWeight: 700, fontSize: '0.85rem' }}>{user.nome.charAt(0)}</Avatar>
+                              <Box>
+                                <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{user.nome}</Typography>
+                                <Typography variant="caption" color="text.secondary">{user.email}</Typography>
                               </Box>
-                            </TableCell>
-                            <TableCell>
-                              <Typography variant="body2" color={user.empresa_nome ? 'text.primary' : 'text.secondary'}>
-                                {user.empresa_nome || 'Não vinculada'}
-                              </Typography>
-                            </TableCell>
-                            <TableCell>
-                              <Chip label={roleInfo.label} size="small" color={roleInfo.color} sx={{ fontWeight: 600, fontSize: '0.72rem' }} />
-                            </TableCell>
-                            <TableCell>
-                              <Switch checked={user.ativo} size="small" onChange={() => handleToggleUserActive(user.id, user.ativo)} color="success" />
-                            </TableCell>
-                            <TableCell align="center">
+                            </Box>
+                          </TableCell>
+                          <TableCell>
+                            <Chip label={roleInfo.label} size="small" color={roleInfo.color} sx={{ fontWeight: 600, fontSize: '0.72rem' }} />
+                          </TableCell>
+                          <TableCell>
+                            <Switch checked={user.ativo} size="small" onChange={() => handleToggleUserActive(user.id, user.ativo)} color="success" />
+                          </TableCell>
+                          <TableCell align="center">
+                            <Box sx={{ display: 'flex', gap: 1, justifyContent: 'center' }}>
                               <Button
                                 size="small"
                                 variant={isSelected ? 'contained' : 'outlined'}
                                 onClick={() => setSelectedUserForPerms(user.id)}
                                 sx={{ fontSize: '0.75rem', py: 0.5 }}
                               >
-                                Configurar
+                                {isSelected ? 'Voltar' : 'Permissões'}
                               </Button>
-                            </TableCell>
-                            <TableCell align="right">
-                              <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 0.5 }}>
-                                <Tooltip title="Editar">
-                                  <IconButton size="small" onClick={() => handleOpenUserDialog(user)}><Edit size={16} /></IconButton>
-                                </Tooltip>
-                                <Tooltip title="Excluir">
-                                  <IconButton size="small" color="error" onClick={() => handleDeleteUser(user.id)}><Trash2 size={16} /></IconButton>
-                                </Tooltip>
-                              </Box>
-                            </TableCell>
-                          </TableRow>
-                        )
-                      })
+                              <IconButton size="small" onClick={() => handleOpenUserDialog(user)}>
+                                <Edit />
+                              </IconButton>
+                              <IconButton size="small" color="error" onClick={() => handleDeleteUser(user.id)}>
+                                <Trash2 />
+                              </IconButton>
+                            </Box>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    }) : (
+                      <TableRow>
+                        <TableCell colSpan={5} align="center" sx={{ py: 4 }}>
+                          <Typography color="text.secondary">Nenhum usuário encontrado.</Typography>
+                        </TableCell>
+                      </TableRow>
                     )}
                   </TableBody>
                 </Table>
               </TableContainer>
-            </Card>
+            </CardContent>
+          </Card>
+        </Grid>
 
-            {/* Matriz de Permissões */}
-            {selectedUser && (
-              <Card elevation={0}>
-                <Box sx={{ p: 2.5, borderBottom: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2 }}>
-                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                    <Box sx={{ p: 1, borderRadius: `${config.borderRadius}px`, bgcolor: alpha(theme.palette.primary.main, 0.1), color: 'primary.main' }}><ShieldCheck size={22} /></Box>
-                    <Box>
-                      <Typography variant="h6" sx={{ fontWeight: 700 }}>Matriz de Permissões Granulares</Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        Usuário: <strong>{selectedUser.nome}</strong> ({selectedUser.email})
-                      </Typography>
-                    </Box>
-                  </Box>
-                  <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, mr: 0.5 }}>Predefinições:</Typography>
+        {/* Matriz de Permissões para usuário selecionado */}
+        {selectedUserForPerms && (
+          <Grid item xs={12}>
+            <Card>
+              <CardContent>
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+                  <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                    Matriz de Permissões
+                  </Typography>
+                  <Button variant="outlined" onClick={() => setSelectedUserForPerms(null)}>
+                    Voltar à lista
+                  </Button>
+                </Box>
+                <Box sx={{ mb: 2 }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>Predefinições:</Typography>
+                  <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                     <Button size="small" variant="outlined" onClick={() => applyPermissionPreset('admin')}>Admin Total</Button>
-                    <Button size="small" variant="outlined" onClick={() => applyPermissionPreset('gestor')}>Gestor</Button>
                     <Button size="small" variant="outlined" onClick={() => applyPermissionPreset('leitor')}>Somente Leitura</Button>
-                    <Button size="small" variant="outlined" color="inherit" onClick={() => applyPermissionPreset('clear')}>Limpar</Button>
+                    <Button size="small" variant="contained" color="inherit" onClick={() => applyPermissionPreset('clear')}>Limpar</Button>
                     <Button size="small" variant="contained" onClick={handleSavePermissions} sx={{ ml: 1 }}>Salvar Matriz</Button>
                   </Box>
                 </Box>
-                <TableContainer>
-                  <Table>
+                <TableContainer sx={{ maxHeight: 400, overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: 1 }}>
+                  <Table size="small">
                     <TableHead>
                       <TableRow>
-                        <TableCell sx={{ minWidth: 260 }}>Módulo</TableCell>
+                        <TableCell sx={{ minWidth: 260, fontWeight: 600 }}>Módulo</TableCell>
                         <TableCell align="center">Visualizar</TableCell>
                         <TableCell align="center">Criar</TableCell>
                         <TableCell align="center">Editar</TableCell>
@@ -721,178 +599,164 @@ export default function AcessoPage() {
                       </TableRow>
                     </TableHead>
                     <TableBody>
-                      {modules.map((m) => (
+                      {initialModules.map((m) => (
                         <TableRow key={m.id} hover>
                           <TableCell>
                             <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{m.nome}</Typography>
                             <Typography variant="caption" color="text.secondary">{m.descricao}</Typography>
                           </TableCell>
-                          <TableCell align="center"><Checkbox checked={m.visualizar} onChange={() => handleTogglePermission(m.id, 'visualizar')} size="small" color="primary" /></TableCell>
-                          <TableCell align="center"><Checkbox checked={m.criar} onChange={() => handleTogglePermission(m.id, 'criar')} size="small" color="primary" /></TableCell>
-                          <TableCell align="center"><Checkbox checked={m.editar} onChange={() => handleTogglePermission(m.id, 'editar')} size="small" color="primary" /></TableCell>
-                          <TableCell align="center"><Checkbox checked={m.excluir} onChange={() => handleTogglePermission(m.id, 'excluir')} size="small" color="error" /></TableCell>
-                          <TableCell align="center"><Checkbox checked={m.exportar} onChange={() => handleTogglePermission(m.id, 'exportar')} size="small" color="primary" /></TableCell>
+                          {[
+                            'visualizar',
+                            'criar',
+                            'editar',
+                            'excluir',
+                            'exportar',
+                          ].map((action) => (
+                            <TableCell key={action} align="center">
+                              <Checkbox
+                                checked={(modules.find((mm) => mm.id === m.id) as any)?.[action] || false}
+                                onChange={() => handleTogglePermission(m.id, action as keyof Omit<ModulePermission, 'id' | 'nome' | 'descricao'>)}
+                                size="small"
+                              />
+                            </TableCell>
+                          ))}
                         </TableRow>
                       ))}
                     </TableBody>
                   </Table>
                 </TableContainer>
-              </Card>
-            )}
-
-            {!selectedUser && activeTab === 0 && (
-              <Alert severity="info" sx={{ mt: 2 }}>
-                Selecione um usuário na tabela acima para configurar suas permissões.
-              </Alert>
-            )}
-          </Box>
-        )}
-
-        {/* Tab 1: Empresas */}
-        {activeTab === 1 && (
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-            <Card elevation={0}>
-              <Box sx={{ p: 2, borderBottom: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Box>
-                  <Typography variant="h6" sx={{ fontWeight: 700 }}>Empresas do Grupo</Typography>
-                  <Typography variant="caption" color="text.secondary">Empresas cadastradas e vinculadas aos usuários</Typography>
-                </Box>
-              </Box>
-              <TableContainer>
-                <Table>
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Empresa</TableCell>
-                      <TableCell>CNPJ</TableCell>
-                      <TableCell>E-mail</TableCell>
-                      <TableCell>Status</TableCell>
-                      <TableCell align="right">Usuários</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {companies.map((comp) => {
-                      const userCount = users.filter(u => u.empresa_id === comp.id).length
-                      return (
-                        <TableRow key={comp.id} hover>
-                          <TableCell><Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{comp.nome}</Typography></TableCell>
-                          <TableCell>{comp.cnpj || '-'}</TableCell>
-                          <TableCell>{comp.email || '-'}</TableCell>
-                          <TableCell>
-                            <Chip
-                              label={comp.ativo ? 'Ativa' : 'Inativa'}
-                              size="small"
-                              color={comp.ativo ? 'success' : 'default'}
-                            />
-                          </TableCell>
-                          <TableCell align="right"><Typography variant="body2">{userCount} usuário(s)</Typography></TableCell>
-                        </TableRow>
-                      )
-                    })}
-                  </TableBody>
-                </Table>
-              </TableContainer>
+              </CardContent>
             </Card>
-          </Box>
+          </Grid>
         )}
 
-        {/* Dialog Novo/Editar Usuário */}
-        <Dialog open={userDialogOpen} onClose={() => setUserDialogOpen(false)} maxWidth="lg" fullWidth PaperProps={{ sx: { borderRadius: `${config.borderRadius}px` } }}>
-          <DialogTitle sx={{ fontWeight: 700 }}>{editingUserId ? 'Editar Usuário' : 'Novo Usuário do Sistema'}</DialogTitle>
-          <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, pt: 1.5, pb: 0 }}>
-            <TextField fullWidth size="small" label="Nome Completo *" placeholder="Ex: João da Silva" value={userForm.nome} onChange={(e) => setUserForm({ ...userForm, nome: e.target.value })} sx={{ mt: 1 }} />
-            <TextField fullWidth size="small" label="E-mail Corporativo *" type="email" placeholder="usuario@empresa.com.br" value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} />
-            {!editingUserId && (
-              <TextField fullWidth size="small" label="Senha Inicial *" type="password" placeholder="••••••••" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} />
-            )}
-            <FormControl fullWidth size="small">
-              <InputLabel id="dialog-role-label">Perfil de Acesso</InputLabel>
-              <Select labelId="dialog-role-label" label="Perfil de Acesso" value={userForm.perfil} onChange={(e) => {
-                const novoPerfil = e.target.value
-                setUserForm({ ...userForm, perfil: novoPerfil })
-                // Aplicar preset baseado no perfil selecionado
-                if (novoPerfil === 'admin_sistema' || novoPerfil === 'admin') applyDialogPermissionPreset('admin')
-                else if (novoPerfil === 'gestor') applyDialogPermissionPreset('gestor')
-                else if (novoPerfil === 'leitor') applyDialogPermissionPreset('leitor')
-                else applyDialogPermissionPreset('clear')
-              }}>
-                <MenuItem value="admin_sistema">Admin Sistema</MenuItem>
-                <MenuItem value="admin_empresa">Admin Empresa</MenuItem>
-                <MenuItem value="admin">Administrador</MenuItem>
-                <MenuItem value="gestor">Gestor Financeiro</MenuItem>
-                <MenuItem value="analista">Analista Financeiro</MenuItem>
-                <MenuItem value="operador">Operador de Lançamentos</MenuItem>
-                <MenuItem value="usuario">Usuário Padrão</MenuItem>
-                <MenuItem value="leitor">Somente Leitura / Auditoria</MenuItem>
-              </Select>
-            </FormControl>
-            <Box sx={{ display: 'flex', gap: 1, mt: 0.5, mb: 1 }}>
-              <Button size="small" variant="outlined" onClick={() => applyDialogPermissionPreset('admin')}>Admin Total</Button>
-              <Button size="small" variant="outlined" onClick={() => applyDialogPermissionPreset('gestor')}>Gestor</Button>
-              <Button size="small" variant="outlined" onClick={() => applyDialogPermissionPreset('leitor')}>Leitor</Button>
-              <Button size="small" variant="outlined" onClick={() => applyDialogPermissionPreset('clear')}>Limpar</Button>
-            </Box>
-            <FormControl fullWidth size="small">
-              <InputLabel id="dialog-company-label">Empresa *</InputLabel>
-              <Select labelId="dialog-company-label" label="Empresa" value={userForm.empresa_id} onChange={(e) => setUserForm({ ...userForm, empresa_id: e.target.value })}>
-                {companies.map((c) => (
-                  <MenuItem key={c.id} value={c.id.toString()}>{c.nome}</MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            <FormControlLabel control={<Switch checked={userForm.ativo} onChange={(e) => setUserForm({ ...userForm, ativo: e.target.checked })} color="success" />} label="Usuário Ativo (Pode realizar login)" />
+        {/* Dialog de Cadastro/Edição de Usuário */}
+        <Dialog open={userDialogOpen} onClose={() => setUserDialogOpen(false)} maxWidth="md" fullWidth>
+          <DialogTitle>
+            {editingUserId ? 'Editar Usuário' : 'Novo Usuário'}
+          </DialogTitle>
+          <DialogContent sx={{ py: 2 }}>
+            <form onSubmit={(e) => { e.preventDefault(); handleSaveUser() }}>
+              <Grid container spacing={2}>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="Nome Completo *"
+                    value={userForm.nome}
+                    onChange={(e) => setUserForm({ ...userForm, nome: e.target.value })}
+                    required
+                  />
+                </Grid>
+                <Grid item xs={12} sm={6}>
+                  <TextField
+                    fullWidth
+                    size="small"
+                    label="E-mail *"
+                    type="email"
+                    value={userForm.email}
+                    onChange={(e) => setUserForm({ ...userForm, email: e.target.value })}
+                    required
+                  />
+                </Grid>
+                {editingUserId ? null : (
+                  <Grid item xs={12} sm={6}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="Senha"
+                      type="password"
+                      value={userForm.password}
+                      onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
+                    />
+                  </Grid>
+                )}
+                <Grid item xs={12} sm={6}>
+                  <FormControl fullWidth size="small">
+                    <InputLabel>Perfil *</InputLabel>
+                    <Select
+                      value={userForm.perfil}
+                      label="Perfil"
+                      onChange={(e) => setUserForm({ ...userForm, perfil: e.target.value })}
+                      required
+                    >
+                      <MenuItem value="admin_sistema">Admin Sistema</MenuItem>
+                      <MenuItem value="admin_empresa">Admin Empresa</MenuItem>
+                      <MenuItem value="usuario">Usuário</MenuItem>
+                    </Select>
+                  </FormControl>
+                </Grid>
+                <Grid item xs={12}>
+                  <FormControlLabel
+                    control={<Switch checked={userForm.ativo} onChange={(e) => setUserForm({ ...userForm, ativo: e.target.checked })} color="success" />}
+                    label="Usuário Ativo (Pode realizar login)"
+                  />
+                </Grid>
 
-            {/* Matriz de Permissões Granulares */}
-            <Box sx={{ mt: 2, borderTop: 1, borderColor: 'divider', pt: 1.5 }}>
-              <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1, color: 'text.secondary' }}>Permissões por Módulo</Typography>
-              <TableContainer sx={{ maxHeight: 300, overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: 1 }}>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell sx={{ width: 200, fontWeight: 600 }}>Módulo</TableCell>
-                      <TableCell sx={{ width: 80, align: 'center' }}>Visualizar</TableCell>
-                      <TableCell sx={{ width: 80, align: 'center' }}>Criar</TableCell>
-                      <TableCell sx={{ width: 80, align: 'center' }}>Editar</TableCell>
-                      <TableCell sx={{ width: 80, align: 'center' }}>Excluir</TableCell>
-                      <TableCell sx={{ width: 80, align: 'center' }}>Exportar</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {initialModules.map((mod) => {
-                      const p = dialogPermissions[mod.id] || { ...mod, visualizar: false, criar: false, editar: false, excluir: false, exportar: false }
-                      return (
-                        <TableRow key={mod.id} hover>
-                          <TableCell component="th" scope="row" sx={{ fontWeight: 500 }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                              <ShieldCheck size={14} color={p.visualizar ? 'primary' : 'default'} />
-                              <Typography variant="body2" sx={{ fontWeight: p.visualizar ? 600 : 400 }}>{mod.nome}</Typography>
-                            </Box>
-                          </TableCell>
-                          <TableCell align="center"><Checkbox size="small" checked={p.visualizar} onChange={() => setDialogPermissions({ ...dialogPermissions, [mod.id]: { ...p, visualizar: !p.visualizar } })} /></TableCell>
-                          <TableCell align="center"><Checkbox size="small" checked={p.criar} onChange={() => setDialogPermissions({ ...dialogPermissions, [mod.id]: { ...p, criar: !p.criar } })} /></TableCell>
-                          <TableCell align="center"><Checkbox size="small" checked={p.editar} onChange={() => setDialogPermissions({ ...dialogPermissions, [mod.id]: { ...p, editar: !p.editar } })} /></TableCell>
-                          <TableCell align="center"><Checkbox size="small" checked={p.excluir} onChange={() => setDialogPermissions({ ...dialogPermissions, [mod.id]: { ...p, excluir: !p.excluir } })} /></TableCell>
-                          <TableCell align="center"><Checkbox size="small" checked={p.exportar} onChange={() => setDialogPermissions({ ...dialogPermissions, [mod.id]: { ...p, exportar: !p.exportar } })} /></TableCell>
+                {/* Matriz de Permissões Granulares */}
+                <Box sx={{ mt: 2, borderTop: 1, borderColor: 'divider', pt: 1.5 }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1, color: 'text.secondary' }}>Permissões por Módulo</Typography>
+                  <Box sx={{ mb: 1 }}>
+                    <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, mr: 0.5 }}>Predefinições:</Typography>
+                    <Button size="small" variant="outlined" onClick={() => applyDialogPermissionPreset('admin')}>Admin Total</Button>
+                    <Button size="small" variant="outlined" onClick={() => applyDialogPermissionPreset('leitor')}>Somente Leitura</Button>
+                    <Button size="small" variant="contained" color="inherit" onClick={() => applyDialogPermissionPreset('clear')}>Limpar</Button>
+                  </Box>
+                  <TableContainer sx={{ maxHeight: 300, overflow: 'auto', border: 1, borderColor: 'divider', borderRadius: 1 }}>
+                    <Table size="small">
+                      <TableHead>
+                        <TableRow>
+                          <TableCell sx={{ width: 200, fontWeight: 600 }}>Módulo</TableCell>
+                          <TableCell sx={{ width: 80, align: 'center' }}>Visualizar</TableCell>
+                          <TableCell sx={{ width: 80, align: 'center' }}>Criar</TableCell>
+                          <TableCell sx={{ width: 80, align: 'center' }}>Editar</TableCell>
+                          <TableCell sx={{ width: 80, align: 'center' }}>Excluir</TableCell>
+                          <TableCell sx={{ width: 80, align: 'center' }}>Exportar</TableCell>
                         </TableRow>
-                      )
-                    })}
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            </Box>
+                      </TableHead>
+                      <TableBody>
+                        {Object.entries(dialogPermissions).map(([modulo, perm]) => (
+                          <TableRow key={modulo} hover>
+                            <TableCell>
+                              <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>{perm.nome || modulo}</Typography>
+                            </TableCell>
+                            {[
+                              'visualizar',
+                              'criar',
+                              'editar',
+                              'excluir',
+                              'exportar',
+                            ].map((action) => (
+                              <TableCell key={action} align="center">
+                                <Checkbox
+                                  checked={perm[action as keyof ModulePermission] as boolean}
+                                  onChange={() => {
+                                    setDialogPermissions((prev) => ({
+                                      ...prev,
+                                      [modulo]: { ...prev[modulo], [action]: !prev[modulo][action as keyof ModulePermission] },
+                                    }))
+                                  }}
+                                  size="small"
+                                />
+                              </TableCell>
+                            ))}
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+                </Box>
+              </Grid>
+            </form>
           </DialogContent>
-          <DialogActions sx={{ p: 2, pt: 0 }}>
-            <Button onClick={() => setUserDialogOpen(false)} disabled={loading}>Cancelar</Button>
+          <DialogActions>
+            <Button onClick={() => setUserDialogOpen(false)}>Cancelar</Button>
             <Button variant="contained" onClick={handleSaveUser} disabled={loading}>
-              {loading ? <CircularProgress size={16} color="inherit" /> : (editingUserId ? 'Salvar Alterações' : 'Criar Usuário')}
+              {editingUserId ? 'Salvar Alterações' : 'Criar Usuário'}
             </Button>
           </DialogActions>
         </Dialog>
-
-        {/* Snackbar */}
-        <Snackbar open={snackbarOpen} autoHideDuration={4000} onClose={() => setSnackbarOpen(false)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}>
-          <Alert onClose={() => setSnackbarOpen(false)} severity={snackbarSeverity} sx={{ width: '100%', fontWeight: 500 }}>{snackbarMessage}</Alert>
-        </Snackbar>
-      </Box>
+      </Grid>
     </AppShell>
   )
 }
