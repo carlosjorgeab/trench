@@ -28,6 +28,8 @@ import {
   Divider,
 } from '@mui/material'
 import { DollarSign, TrendingUp, RefreshCw, ArrowUpRight, ArrowDownRight, ArrowLeftRight } from 'lucide-react'
+import { getValidAuthHeader } from '../lib/supabase-auth-helper'
+import { useSupabase } from '../lib/supabase-context'
 
 interface Quote {
   currency: string
@@ -37,6 +39,12 @@ interface Quote {
 }
 
 export default function CotacaoPage() {
+  const { supabase } = useSupabase()
+
+  const getAuthHeaders = async () => {
+    return await getValidAuthHeader(supabase)
+  }
+
   const [quotes, setQuotes] = useState<Quote[]>([
     { currency: 'Dólar Comercial', code: 'USD', rate: 5.742, lastUpdated: 'Tempo Real' },
     { currency: 'Euro', code: 'EUR', rate: 6.084, lastUpdated: 'Tempo Real' },
@@ -54,7 +62,8 @@ export default function CotacaoPage() {
   const fetchQuotes = async () => {
     setLoading(true)
     try {
-      const res = await fetch('/api/cotacao')
+      const headers = await getAuthHeaders()
+      const res = await fetch('/api/cotacao', { headers })
       const data = await res.json()
       if (data.success && data.quotes && data.quotes.length > 0) {
         setQuotes(data.quotes)

@@ -3,6 +3,8 @@
 import { useState, useRef, DragEvent } from 'react'
 import { Box, Typography, Button, IconButton, List, ListItem, ListItemText, ListItemSecondaryAction } from '@mui/material'
 import { Upload, X, File, Paperclip } from 'lucide-react'
+import { getValidAuthHeader } from '../lib/supabase-auth-helper'
+import { useSupabase } from '../lib/supabase-context'
 
 interface FileUploadProps {
   files: File[]
@@ -12,8 +14,13 @@ interface FileUploadProps {
 }
 
 export default function FileUpload({ files, onFilesChange, uploadedUrls, onUploadedUrlsChange }: FileUploadProps) {
+  const { supabase } = useSupabase()
   const [dragging, setDragging] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const getAuthHeaders = async () => {
+    return await getValidAuthHeader(supabase)
+  }
 
   const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault()
@@ -54,8 +61,10 @@ export default function FileUpload({ files, onFilesChange, uploadedUrls, onUploa
       formData.append('bucket', 'trench')
       
       try {
+        const authHeaders = await getAuthHeaders()
         const res = await fetch('/api/upload', {
           method: 'POST',
+          headers: { Authorization: authHeaders.Authorization },
           body: formData,
         })
         const data = await res.json()

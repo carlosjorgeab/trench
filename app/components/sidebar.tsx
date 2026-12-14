@@ -4,6 +4,7 @@ import { useState, useEffect, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useSupabase } from '../lib/supabase-context'
+import { getValidAuthHeader } from '../lib/supabase-auth-helper'
 import { useAppUser } from '../lib/user-context'
 import { useThemeConfig } from '../lib/theme-config-context'
 import {
@@ -79,6 +80,10 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
   const router = useRouter()
   const { supabase, refreshUser, user } = useSupabase()
   const { appUser, refreshAppUser } = useAppUser()
+
+  const getAuthHeaders = async (): Promise<Record<string, string>> => {
+    return getValidAuthHeader(supabase)
+  }
   const { config, setMode } = useThemeConfig()
   const theme = useTheme()
 
@@ -105,11 +110,7 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
 
   const handleSelecionarEmpresaSidebar = async (empresaId: number) => {
     try {
-      const { data: { session } } = await supabase.auth.getSession()
-      const headers = {
-        'Content-Type': 'application/json',
-        ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
-      }
+      const headers = await getAuthHeaders()
 
       const res = await fetch('/api/usuarios/empresa-ativa', {
         method: 'POST',

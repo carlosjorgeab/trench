@@ -95,6 +95,8 @@ interface BankAccount {
   account: string
   balance: number
   limiteCartao?: number | null
+  limiteUtilizado?: number | null
+  percentualUtilizacao?: number | null
   diaVencimento?: number | null
   limiteConta?: number | null
   taxaJurosConta?: number | null
@@ -1212,38 +1214,62 @@ export default function DashboardPage() {
                 <List disablePadding>
                   {bankAccounts.length > 0 ? bankAccounts.map((banco, index) => (
                     <Box key={banco.id}>
-                      <ListItem sx={{ px: 1, py: 1.5 }}>
-                        <ListItemAvatar>
-                          <Avatar sx={{ bgcolor: alpha(banco.color, 0.12), color: banco.color, fontWeight: 700 }}>
-                            <Wallet size={20} />
-                          </Avatar>
-                        </ListItemAvatar>
-                        <ListItemText
-                          primary={
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                              <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
-                                {banco.name}
-                              </Typography>
-                              <Chip
-                                label={banco.badge}
-                                size="small"
-                                sx={{ height: 18, fontSize: '0.65rem', fontWeight: 600 }}
+                      <ListItem sx={{ px: 1, py: 1.5, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+                        <Box sx={{ display: 'flex', width: '100%', alignItems: 'center' }}>
+                          <ListItemAvatar>
+                            <Avatar sx={{ bgcolor: alpha(banco.color, 0.12), color: banco.color, fontWeight: 700 }}>
+                              <Wallet size={20} />
+                            </Avatar>
+                          </ListItemAvatar>
+                          <ListItemText
+                            primary={
+                              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
+                                  {banco.name}
+                                </Typography>
+                                <Chip
+                                  label={banco.badge}
+                                  size="small"
+                                  sx={{ height: 18, fontSize: '0.65rem', fontWeight: 600 }}
+                                />
+                              </Box>
+                            }
+                            secondary={
+                              banco.type === 'cartao_credito' || banco.type === 'cartao'
+                                ? `Limite: ${formatMoney(banco.limiteCartao || 0)}${banco.diaVencimento ? ` • Venc. dia ${String(banco.diaVencimento).padStart(2, '0')}` : ''}`
+                                : banco.limiteConta != null && banco.limiteConta > 0
+                                  ? `Limite: ${formatMoney(banco.limiteConta)}${banco.taxaJurosConta != null ? ` (${banco.taxaJurosConta}% a.m.)` : ''}${banco.dataVencimentoLimite ? ` • Venc. ${new Date(`${banco.dataVencimentoLimite.split('T')[0]}T12:00:00`).toLocaleDateString('pt-BR')}` : ''}`
+                                  : banco.agency || banco.account
+                                    ? `Ag: ${banco.agency} • CC: ${banco.account}`
+                                    : 'Conta Bancária Ativa'
+                            }
+                          />
+                          <Typography variant="subtitle2" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                            {formatMoney(banco.balance)}
+                          </Typography>
+                        </Box>
+                        {(banco.type === 'cartao_credito' || banco.type === 'cartao') && (
+                          <Box sx={{ width: '100%', mt: 1 }}>
+                            <Tooltip title={`Utilizado: ${formatMoney(banco.limiteUtilizado || 0)} | Limite: ${formatMoney(banco.limiteCartao || 0)} | Disponível: ${formatMoney(banco.balance)}`}>
+                              <LinearProgress
+                                variant="determinate"
+                                value={Math.min(banco.percentualUtilizacao || 0, 100)}
+                                sx={{
+                                  height: 6,
+                                  borderRadius: 3,
+                                  bgcolor: alpha(banco.color, 0.15),
+                                  '& .MuiLinearProgress-bar': {
+                                    bgcolor: (banco.percentualUtilizacao || 0) < 70 ? 'success.main' : (banco.percentualUtilizacao || 0) < 90 ? 'warning.main' : 'error.main',
+                                    borderRadius: 3,
+                                  },
+                                }}
                               />
-                            </Box>
-                          }
-                          secondary={
-                            banco.type === 'cartao_credito' || banco.type === 'cartao'
-                              ? `Limite: ${formatMoney(banco.limiteCartao || 0)}${banco.diaVencimento ? ` • Venc. dia ${String(banco.diaVencimento).padStart(2, '0')}` : ''}`
-                              : banco.limiteConta != null && banco.limiteConta > 0
-                                ? `Limite: ${formatMoney(banco.limiteConta)}${banco.taxaJurosConta != null ? ` (${banco.taxaJurosConta}% a.m.)` : ''}${banco.dataVencimentoLimite ? ` • Venc. ${new Date(`${banco.dataVencimentoLimite.split('T')[0]}T12:00:00`).toLocaleDateString('pt-BR')}` : ''}`
-                                : banco.agency || banco.account
-                                  ? `Ag: ${banco.agency} • CC: ${banco.account}`
-                                  : 'Conta Bancária Ativa'
-                          }
-                        />
-                        <Typography variant="subtitle2" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                          {formatMoney(banco.balance)}
-                        </Typography>
+                            </Tooltip>
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.5, textAlign: 'right' }}>
+                              {banco.percentualUtilizacao}% utilizado
+                            </Typography>
+                          </Box>
+                        )}
                       </ListItem>
                       {index < bankAccounts.length - 1 && <Divider />}
                     </Box>

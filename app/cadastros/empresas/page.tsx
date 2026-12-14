@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react'
 import { AppShell } from '../../components/AppShell'
 import { Box, Grid, Card, CardContent, Typography, Button, TextField, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper, Chip, Dialog, DialogTitle, DialogContent, DialogActions, IconButton, Switch, FormControlLabel } from '@mui/material'
 import { Building2, Plus, Edit, Trash2, Search } from 'lucide-react'
+import { getValidAuthHeader } from '../../lib/supabase-auth-helper'
+import { useSupabase } from '../../lib/supabase-context'
 
 interface Empresa {
   id: number
@@ -15,6 +17,12 @@ interface Empresa {
 }
 
 export default function EmpresasPage() {
+  const { supabase } = useSupabase()
+
+  const getAuthHeaders = async () => {
+    return await getValidAuthHeader(supabase)
+  }
+
   const [empresas, setEmpresas] = useState<Empresa[]>([])
   const [loading, setLoading] = useState(false)
   const [openDialog, setOpenDialog] = useState(false)
@@ -29,7 +37,8 @@ export default function EmpresasPage() {
   const fetchEmpresas = async () => {
     setLoading(true)
     try {
-      const res = await fetch('/api/empresas')
+      const headers = await getAuthHeaders()
+      const res = await fetch('/api/empresas', { headers })
       const data = await res.json()
       if (data.success) {
         setEmpresas(data.data || [])
@@ -50,9 +59,10 @@ export default function EmpresasPage() {
       const method = editingId ? 'PUT' : 'POST'
       const body = editingId ? { id: editingId, ...formData } : formData
       
+      const headers = await getAuthHeaders()
       const res = await fetch('/api/empresas', {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(body),
       })
       const data = await res.json()
@@ -81,7 +91,8 @@ export default function EmpresasPage() {
   const handleDelete = async (id: number) => {
     if (confirm('Tem certeza que deseja deletar esta empresa?')) {
       try {
-        await fetch(`/api/empresas?id=${id}`, { method: 'DELETE' })
+        const headers = await getAuthHeaders()
+        await fetch(`/api/empresas?id=${id}`, { method: 'DELETE', headers })
         fetchEmpresas()
       } catch (error) {
         console.error('Error deleting empresa:', error)

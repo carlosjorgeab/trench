@@ -5,6 +5,8 @@ import { AppShell } from '../../components/AppShell'
 import { Box, Grid, Card, CardContent, Typography, Button, TextField, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper, Chip, Dialog, DialogTitle, DialogContent, DialogActions, IconButton, Switch, FormControlLabel, FormControl, InputLabel, Select, MenuItem, Alert } from '@mui/material'
 import { FileText, Plus, Edit, Trash2, Search } from 'lucide-react'
 import { useAppUser } from '../../lib/user-context'
+import { getValidAuthHeader } from '../../lib/supabase-auth-helper'
+import { useSupabase } from '../../lib/supabase-context'
 
 interface Item {
   id: number
@@ -17,6 +19,11 @@ interface Item {
 
 export default function CategoriasPage() {
   const { appUser } = useAppUser()
+  const { supabase } = useSupabase()
+
+  const getAuthHeaders = async () => {
+    return await getValidAuthHeader(supabase)
+  }
   const [items, setItems] = useState<Item[]>([])
   const [planoContas, setPlanoContas] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
@@ -34,7 +41,9 @@ export default function CategoriasPage() {
     if (!appUser?.empresa_id) return
     setLoading(true)
     try {
-      const res = await fetch(`/api/categorias?empresa_id=${appUser.empresa_id}`)
+      const res = await fetch(`/api/categorias?empresa_id=${appUser.empresa_id}`, {
+        headers: await getAuthHeaders(),
+      })
       const data = await res.json()
       if (data.success) {
         setItems(data.data || [])
@@ -76,7 +85,7 @@ export default function CategoriasPage() {
       
       const res = await fetch('/api/categorias', {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...await getAuthHeaders() },
         body: JSON.stringify(body),
       })
       const data = await res.json()
@@ -113,7 +122,7 @@ export default function CategoriasPage() {
   const handleDelete = async (id: number) => {
     if (confirm('Tem certeza que deseja deletar?')) {
       try {
-        await fetch(`/api/categorias?id=${id}`, { method: 'DELETE' })
+        await fetch(`/api/categorias?id=${id}`, { method: 'DELETE', headers: await getAuthHeaders() })
         fetchItems()
       } catch (error) {
         console.error('Error deleting categorias:', error)

@@ -137,10 +137,15 @@ async function getBankAccounts(empresaId: number) {
   for (const l of lancs || []) {
     if (!l.conta_id) continue
     const v = Number(l.valor_principal || 0) + Number(l.juros || 0) + Number(l.acrecimos || 0)
-    if (l.status === 'pendente' || l.status === 'vencido') {
-      utilizadoCartaoMap.set(l.conta_id, (utilizadoCartaoMap.get(l.conta_id) || 0) + v)
+
+    // Para Cartão de Crédito: considerar todos os lançamentos confirmados ou previstos
+    if (l.status !== 'cancelado') {
+      const delta = l.tipo === 'credito' ? -v : v
+      utilizadoCartaoMap.set(l.conta_id, (utilizadoCartaoMap.get(l.conta_id) || 0) + delta)
     }
-    if (l.status === 'pago') {
+
+    // Para Saldo Bancário: apenas lançamentos confirmados (pago/recebido)
+    if (l.status === 'pago' || l.status === 'recebido') {
       const delta = l.tipo === 'credito' ? v : -v
       saldoBancarioMap.set(l.conta_id, (saldoBancarioMap.get(l.conta_id) || 0) + delta)
     }
@@ -153,6 +158,7 @@ async function getBankAccounts(empresaId: number) {
     const utilizadoCartao = utilizadoCartaoMap.get(conta.id) || 0
     const disponivelCartao = Math.max(0, limiteCartao - utilizadoCartao)
     const saldoBancario = saldoBancarioMap.get(conta.id) || 0
+    const percentualUtilizacao = limiteCartao > 0 ? Number(((utilizadoCartao / limiteCartao) * 100).toFixed(1)) : 0
 
     return {
       id: conta.id,
@@ -162,6 +168,8 @@ async function getBankAccounts(empresaId: number) {
       account: '',
       balance: isCartao ? disponivelCartao : saldoBancario,
       limiteCartao: isCartao ? limiteCartao : null,
+      limiteUtilizado: isCartao ? utilizadoCartao : null,
+      percentualUtilizacao: isCartao ? percentualUtilizacao : 0,
       diaVencimento: isCartao ? conta.dia_vencimento : null,
       limiteConta: !isCartao && conta.limite_conta != null ? Number(conta.limite_conta) : null,
       taxaJurosConta: !isCartao && conta.taxa_juros_conta != null ? Number(conta.taxa_juros_conta) : null,
@@ -254,7 +262,7 @@ async function getCategoryExpenses(empresaId: number, contaId?: number | null, c
     }))
 }
 
-async function getRecentTransactions(empresaId: number, limit = 10, contaId?: number | null, centroCustoId?: number | null) {
+async function getRecentTransactions(empresaId: number, limit = 10, contaId?: number | null, centroCustoId?: number | null, periodo?: string | null) {
   let query = supabase
     .from('lancamentos')
     .select(`
@@ -277,6 +285,33 @@ async function getRecentTransactions(empresaId: number, limit = 10, contaId?: nu
 
   if (contaId) query = query.eq('conta_id', contaId)
   if (centroCustoId) query = query.eq('centro_custo_id', centroCustoId)
+
+  if (periodo && periodo !== 'todo') {
+    const now = new Date()
+    let startDate: Date
+    let endDate: Date
+
+    if (periodo === 'hoje') {
+      startDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0)
+      endDate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59)
+    } else if (periodo === '7d') {
+      startDate = new Date(now.getTime() - 7 * 86400000)
+      endDate = now
+    } else if (periodo === 'trimestre') {
+      startDate = new Date(now.getFullYear(), now.getMonth() - 3, 1)
+      endDate = now
+    } else if (periodo === 'ano') {
+      startDate = new Date(now.getFullYear(), 0, 1)
+      endDate = new Date(now.getFullYear(), 11, 31, 23, 59, 59)
+    } else {
+      // Default to current month
+      startDate = new Date(now.getFullYear(), now.getMonth(), 1)
+      endDate = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59)
+    }
+
+    query = query.gte('data_lancamento', startDate.toISOString())
+    query = query.lte('data_lancamento', endDate.toISOString())
+  }
 
   const { data, error } = await query
     .order('data_lancamento', { ascending: false })
@@ -353,7 +388,7 @@ export async function GET(request: NextRequest) {
       console.error('getCategoryExpenses error:', e)
       return []
     })
-    const recentTransactionsPromise = getRecentTransactions(effectiveEmpresaId, 10, contaId, centroCustoId).catch((e) => {
+    const recentTransactionsPromise = getRecentTransactions(effectiveEmpresaId, 10, contaId, centroCustoId, periodo).catch((e) => {
       console.error('getRecentTransactions error:', e)
       return []
     })

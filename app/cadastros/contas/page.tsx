@@ -10,6 +10,8 @@ import {
 } from '@mui/material'
 import { Plus, Edit, Trash2, Search, CreditCard, Landmark } from 'lucide-react'
 import { useAppUser } from '../../lib/user-context'
+import { getValidAuthHeader } from '../../lib/supabase-auth-helper'
+import { useSupabase } from '../../lib/supabase-context'
 
 interface Item {
   id: number
@@ -52,6 +54,11 @@ const formatBRL = (val: number) =>
 
 export default function ContasPage() {
   const { appUser } = useAppUser()
+  const { supabase } = useSupabase()
+
+  const getAuthHeaders = async () => {
+    return await getValidAuthHeader(supabase)
+  }
   const [items, setItems] = useState<Item[]>([])
   const [loading, setLoading] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
@@ -64,7 +71,8 @@ export default function ContasPage() {
     if (!appUser?.empresa_id) return
     setLoading(true)
     try {
-      const res = await fetch(`/api/contas?empresa_id=${appUser.empresa_id}`)
+      const headers = await getAuthHeaders()
+      const res = await fetch(`/api/contas?empresa_id=${appUser.empresa_id}`, { headers })
       const data = await res.json()
       if (data.success) {
         setItems(data.data || [])
@@ -144,9 +152,10 @@ export default function ContasPage() {
         ativo: formData.ativo,
       }
 
+      const headers = await getAuthHeaders()
       const res = await fetch('/api/contas', {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(payload),
       })
       const data = await res.json()

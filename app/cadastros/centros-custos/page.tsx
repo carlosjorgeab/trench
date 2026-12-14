@@ -5,6 +5,8 @@ import { AppShell } from '../../components/AppShell'
 import { Box, Grid, Card, CardContent, Typography, Button, TextField, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper, Chip, Dialog, DialogTitle, DialogContent, DialogActions, IconButton, Switch, FormControlLabel, FormControl, InputLabel, Select, MenuItem, Alert } from '@mui/material'
 import { TrendingUp, Plus, Edit, Trash2, Search } from 'lucide-react'
 import { useAppUser } from '../../lib/user-context'
+import { getValidAuthHeader } from '../../lib/supabase-auth-helper'
+import { useSupabase } from '../../lib/supabase-context'
 
 interface Item {
   id: number
@@ -15,6 +17,11 @@ interface Item {
 
 export default function CentrosdeCustoPage() {
   const { appUser } = useAppUser()
+  const { supabase } = useSupabase()
+
+  const getAuthHeaders = async () => {
+    return await getValidAuthHeader(supabase)
+  }
   const [items, setItems] = useState<Item[]>([])
   const [loading, setLoading] = useState(false)
   const [openDialog, setOpenDialog] = useState(false)
@@ -29,7 +36,8 @@ export default function CentrosdeCustoPage() {
     if (!appUser?.empresa_id) return
     setLoading(true)
     try {
-      const res = await fetch(`/api/centros-custos?empresa_id=${appUser.empresa_id}`)
+      const headers = await getAuthHeaders()
+      const res = await fetch(`/api/centros-custos?empresa_id=${appUser.empresa_id}`, { headers })
       const data = await res.json()
       if (data.success) {
         setItems(data.data || [])
@@ -55,9 +63,10 @@ export default function CentrosdeCustoPage() {
       const method = editingId ? 'PUT' : 'POST'
       const body = editingId ? { id: editingId, ...formData, empresa_id: appUser.empresa_id } : { ...formData, empresa_id: appUser.empresa_id }
       
+      const headers = await getAuthHeaders()
       const res = await fetch('/api/centros-custos', {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(body),
       })
       const data = await res.json()
@@ -90,7 +99,8 @@ export default function CentrosdeCustoPage() {
   const handleDelete = async (id: number) => {
     if (confirm('Tem certeza que deseja deletar?')) {
       try {
-        await fetch(`/api/centros-custos?id=${id}`, { method: 'DELETE' })
+        const headers = await getAuthHeaders()
+        await fetch(`/api/centros-custos?id=${id}`, { method: 'DELETE', headers })
         fetchItems()
       } catch (error) {
         console.error('Error deleting centros-custos:', error)

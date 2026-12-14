@@ -6,7 +6,7 @@ import {
   Box, Grid, Card, CardContent, Typography, Button, TextField, Select, MenuItem,
   FormControl, InputLabel, Table, TableBody, TableCell, TableContainer, TableHead,
   TableRow, Paper, Chip, Dialog, DialogTitle, DialogContent, DialogActions,
-  IconButton, Alert, AlertTitle, Checkbox, Tabs, Tab, LinearProgress,
+  IconButton, Alert, AlertTitle, Checkbox, FormControlLabel, Tabs, Tab, LinearProgress,
 } from '@mui/material'
 import {
   Search, Filter, Plus, Calendar, Copy, Trash2, Edit, CreditCard, CheckCircle2, Landmark, Wallet,
@@ -107,7 +107,16 @@ export default function FinanceiroPage() {
   const [payDataPagamento, setPayDataPagamento] = useState<string>(new Date().toISOString().split('T')[0])
   const [payError, setPayError] = useState<string | null>(null)
 
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<{
+    tipo: string; conta_id: string; categoria_id: string; forma_pagamento_id: string;
+    centro_custo_id: string; cliente_id: string; descricao: string; observacao: string;
+    valor_principal: string; juros: string; acrecimos: string; total_parcelas: string;
+    parcelas_select: string; parcelas_custom: string; data_lancamento: string;
+    data_vencimento: string; data_pagamento: string; status: string;
+    valorBase: number; diferencaCentavos: number; primeiraParcela: number;
+    outrasParcelas: number; datasVencimento: string[]; limiteConfirmado: boolean;
+    anexos: string[];
+  }>({
     tipo: 'debito',
     conta_id: '',
     categoria_id: '',
@@ -121,10 +130,18 @@ export default function FinanceiroPage() {
     acrecimos: '0',
     total_parcelas: '1',
     parcelas_select: '1',
+    parcelas_custom: '3',
     data_lancamento: new Date().toISOString().split('T')[0],
     data_vencimento: new Date().toISOString().split('T')[0],
     data_pagamento: '',
     status: 'pendente',
+    valorBase: 0,
+    diferencaCentavos: 0,
+    primeiraParcela: 0,
+    outrasParcelas: 0,
+    datasVencimento: [] as string[],
+    limiteConfirmado: false,
+    anexos: [] as string[],
   })
 
   // Bulk selection state
@@ -413,26 +430,42 @@ export default function FinanceiroPage() {
         return
       }
 
+      // Verificação de limite do cartão de crédito
+      if (!editingId && isFormCartao && selectedFormConta?.limite_cartao) {
+        const limiteTotal = Number(selectedFormConta.limite_cartao)
+        const utilizado = limiteUtilizadoPorCartao.get(selectedFormConta.id) || 0
+        const disponivel = Math.max(0, limiteTotal - utilizado)
+        const valorTotal = valorPrincipal + (parseFloat(formData.juros) || 0) + (parseFloat(formData.acrecimos) || 0)
+
+        if (limiteTotal > 0 && valorTotal > disponivel && !formData.limiteConfirmado) {
+          setSaveError(
+            `Valor total de ${formatBRL(valorTotal)} excede o limite disponível do cartão ${formatBRL(disponivel)} de ${formatBRL(limiteTotal)}. Confirme abaixo para prosseguir mesmo assim.`
+          )
+          return
+        }
+      }
+
+      const { limiteConfirmado: _, ...restFormData } = formData
       const body = {
         empresa_id: appUser.empresa_id,
-        tipo: formData.tipo,
-        conta_id: formData.conta_id ? parseInt(formData.conta_id) : null,
-        categoria_id: formData.categoria_id ? parseInt(formData.categoria_id) : null,
-        forma_pagamento_id: formData.forma_pagamento_id ? parseInt(formData.forma_pagamento_id) : null,
-        centro_custo_id: formData.centro_custo_id ? parseInt(formData.centro_custo_id) : null,
-        cliente_id: formData.cliente_id ? parseInt(formData.cliente_id) : null,
-        descricao: formData.descricao,
-        observacao: formData.observacao,
+        tipo: restFormData.tipo,
+        conta_id: restFormData.conta_id ? parseInt(restFormData.conta_id) : null,
+        categoria_id: restFormData.categoria_id ? parseInt(restFormData.categoria_id) : null,
+        forma_pagamento_id: restFormData.forma_pagamento_id ? parseInt(restFormData.forma_pagamento_id) : null,
+        centro_custo_id: restFormData.centro_custo_id ? parseInt(restFormData.centro_custo_id) : null,
+        cliente_id: restFormData.cliente_id ? parseInt(restFormData.cliente_id) : null,
+        descricao: restFormData.descricao,
+        observacao: restFormData.observacao,
         valor_principal: valorPrincipal,
-        juros: parseFloat(formData.juros) || 0,
-        acrecimos: parseFloat(formData.acrecimos) || 0,
-        total_parcelas: !editingId ? parseInt(formData.total_parcelas, 10) || 1 : 1,
+        juros: parseFloat(restFormData.juros) || 0,
+        acrecimos: parseFloat(restFormData.acrecimos) || 0,
+        total_parcelas: !editingId ? parseInt(restFormData.total_parcelas, 10) || 1 : 1,
         dia_vencimento_cartao: isFormCartao ? selectedFormConta?.dia_vencimento || null : null,
-        data_lancamento: formData.data_lancamento,
-        data_vencimento: formData.data_vencimento,
-        data_pagamento: formData.data_pagamento || null,
-        status: formData.status,
-        anexos: uploadedUrls,
+        data_lancamento: restFormData.data_lancamento,
+        data_vencimento: restFormData.data_vencimento,
+        data_pagamento: restFormData.data_pagamento || null,
+        status: restFormData.status,
+        anexos: restFormData.anexos || [],
       }
 
       const method = editingId ? 'PUT' : 'POST'
@@ -474,10 +507,18 @@ export default function FinanceiroPage() {
       acrecimos: '0',
       total_parcelas: '1',
       parcelas_select: '1',
+      parcelas_custom: '3',
       data_lancamento: new Date().toISOString().split('T')[0],
       data_vencimento: new Date().toISOString().split('T')[0],
       data_pagamento: '',
       status: 'pendente',
+      valorBase: 0,
+      diferencaCentavos: 0,
+      primeiraParcela: 0,
+      outrasParcelas: 0,
+      datasVencimento: [] as string[],
+      limiteConfirmado: false,
+      anexos: [] as string[],
     })
   }
 
@@ -497,11 +538,39 @@ export default function FinanceiroPage() {
       acrecimos: lanc.acrecimos?.toString() || '0',
       total_parcelas: lanc.total_parcelas?.toString() || '1',
       parcelas_select: lanc.total_parcelas?.toString() || '1',
+      parcelas_custom: lanc.total_parcelas?.toString() || '1',
       data_lancamento: lanc.data_lancamento?.split('T')[0] || '',
       data_vencimento: lanc.data_vencimento?.split('T')[0] || '',
       data_pagamento: lanc.data_pagamento?.split('T')[0] || '',
       status: lanc.status,
+      valorBase: 0,
+      diferencaCentavos: 0,
+      primeiraParcela: 0,
+      outrasParcelas: 0,
+      datasVencimento: [] as string[],
+      limiteConfirmado: false,
+      anexos: lanc.anexos || [],
     })
+
+    // Calculate preview for existing parcelado launch
+    const numParcelas = parseInt(lanc.total_parcelas?.toString() || '1', 10)
+    if (numParcelas > 1 && lanc.valor_principal) {
+      const valorTotal = Number(lanc.valor_principal) + Number(lanc.juros || 0) + Number(lanc.acrecimos || 0)
+      const { valorBase, diferencaCentavos, primeiraParcela, outrasParcelas } = calcularParcelas(valorTotal, numParcelas)
+      const dataBase = lanc.data_vencimento?.split('T')[0] || lanc.data_lancamento?.split('T')[0] || new Date().toISOString().split('T')[0]
+      let datasVencimento: string[] = []
+      for (let i = 0; i < numParcelas; i++) {
+        datasVencimento.push(addMonthsToDateStr(dataBase, i))
+      }
+      setFormData((prev) => ({
+        ...prev,
+        valorBase,
+        diferencaCentavos,
+        primeiraParcela,
+        outrasParcelas,
+        datasVencimento,
+      }))
+    }
     setSaveError(null)
     setOpenDialog(true)
   }
@@ -1237,7 +1306,11 @@ export default function FinanceiroPage() {
 
       {/* Dialog for new/edit lancamento */}
       <Dialog open={openDialog} onClose={() => setOpenDialog(false)} maxWidth="md" fullWidth>
-        <DialogTitle>{editingId ? 'Editar Lançamento' : 'Novo Lançamento'}</DialogTitle>
+        <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          {isFormCartao && <CreditCard size={18} color="secondary" />}
+          {editingId ? 'Editar Lançamento' : 'Novo Lançamento'}
+          {isFormCartao && <Chip size="small" label="Cartão de Crédito" />}
+        </DialogTitle>
         <DialogContent>
           {saveError && (
             <Alert severity="error" sx={{ mb: 2 }} onClose={() => setSaveError(null)}>
@@ -1252,12 +1325,30 @@ export default function FinanceiroPage() {
             const valorNovo = parseFloat(formData.valor_principal) || 0
             const excedeu = !editingId && limiteTotal > 0 && valorNovo > disponivel
             return (
-              <Alert severity={excedeu ? 'warning' : 'info'} sx={{ mb: 2, mt: 1 }}>
-                <strong>Cartão selecionado ({selectedFormConta.nome}):</strong>{' '}
-                Limite disponível: <strong>{formatBRL(disponivel)}</strong> de {formatBRL(limiteTotal)}
-                {selectedFormConta.dia_vencimento ? ` · Vencimento dia ${selectedFormConta.dia_vencimento}` : ''}.
-                {excedeu && ' Atenção: o valor informado excede o limite disponível!'}
-              </Alert>
+              <>
+                <Alert severity={excedeu ? 'warning' : 'info'} sx={{ mb: 2, mt: 1 }}>
+                  <strong>Cartão selecionado ({selectedFormConta.nome}):</strong>{' '}
+                  Limite disponível: <strong>{formatBRL(disponivel)}</strong> de {formatBRL(limiteTotal)}
+                  {selectedFormConta.dia_vencimento ? ` · Vencimento dia ${selectedFormConta.dia_vencimento}` : ''}.
+                  {excedeu && ' Atenção: o valor informado excede o limite disponível!'}
+                </Alert>
+                {excedeu && (
+                  <Box sx={{ mb: 2, mt: 1 }}>
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={Boolean(formData.limiteConfirmado)}
+                          onChange={(e) =>
+                            setFormData((prev) => ({ ...prev, limiteConfirmado: e.target.checked }))
+                          }
+                        />
+                      }
+                      label="Estou ciente e confirmo a prossecução mesmo excedendo o limite disponível"
+                      labelPlacement="end"
+                    />
+                  </Box>
+                )}
+              </>
             )
           })()}
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
@@ -1296,11 +1387,16 @@ export default function FinanceiroPage() {
                 <TextField
                   fullWidth
                   size="small"
-                  label="Descrição da Conta"
+                  label={isFormCartao && !editingId && Number(formData.total_parcelas) > 1 ? `Descrição da Conta (Parcela ${formData.parcelas_select || 1}/${formData.total_parcelas || 1})` : 'Descrição da Conta'}
                   value={formData.descricao}
                   onChange={(e) => setFormData({ ...formData, descricao: e.target.value })}
                   required
                 />
+                {isFormCartao && !editingId && Number(formData.total_parcelas) > 1 && (
+                  <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>
+                    Parcela {formData.parcelas_select || 1} de {formData.total_parcelas}
+                  </Typography>
+                )}
               </Grid>
               <Grid item xs={12} sm={4}>
                 <FormControl fullWidth size="small">
@@ -1385,15 +1481,25 @@ export default function FinanceiroPage() {
                   <FormControl fullWidth size="small">
                     <InputLabel>Parcelas no Cartão</InputLabel>
                     <Select
-                      value={formData.total_parcelas}
+                      value={formData.parcelas_select}
                       label="Parcelas no Cartão"
                       onChange={(e) => {
                         const selected = e.target.value
-                        setFormData((prev) => ({
-                          ...prev,
-                          parcelas_select: selected,
-                          total_parcelas: selected,
-                        }))
+                        if (selected === 'personalizado') {
+                          // Switch to custom mode
+                          setFormData((prev) => ({
+                            ...prev,
+                            parcelas_select: selected,
+                            total_parcelas: prev.parcelas_custom || '3',
+                          }))
+                        } else {
+                          // Standard mode
+                          setFormData((prev) => ({
+                            ...prev,
+                            parcelas_select: selected,
+                            total_parcelas: selected,
+                          }))
+                        }
                         // Trigger preview calculation
                         if (selected !== 'personalizado' && selected !== '') {
                           const numParcelas = parseInt(selected, 10)
@@ -1418,32 +1524,85 @@ export default function FinanceiroPage() {
                             // Store calculated data for preview
                             setFormData((prev) => ({
                               ...prev,
-                              valor_parcela_base: valorBase,
-                              diferenca_centavos: diferencaCentavos,
-                              primeira_parcela: primeiraParcela,
-                              outras_parcelas: outrasParcelas,
-                              datas_vencimento: datasVencimento,
+                              valorBase,
+                              diferencaCentavos,
+                              primeiraParcela,
+                              outrasParcelas,
+                              datasVencimento,
                             }))
                           }
-                        } else if (selected === 'personalizado') {
-                          // Personalized count - keep total_parcelas as is for manual input
                         }
                       }}
                     >
                       {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, "personalizado"].map((p) => (
                         <MenuItem key={p} value={String(p)}>
-                          {p === 1 ? '1x (À vista na fatura)' : `${p}x mensais`}
+                          {p === 1 ? '1x (À vista na fatura)' : p === 'personalizado' ? 'Personalizado (1-12x)' : `${p}x mensais`}
                         </MenuItem>
                       ))}
                     </Select>
                   </FormControl>
                 </Grid>
               )}
+              {formData.parcelas_select === 'personalizado' && !editingId && (isFormCartao || !!selectedFormConta) && (
+                  <Grid item xs={12} sm={4}>
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label="Número de Parcelas (1-12)"
+                      type="number"
+                      value={formData.parcelas_custom}
+                      onChange={(e) => {
+                        const value = e.target.value
+                        const num = parseInt(value, 10)
+                        if (!isNaN(num) && num >= 1 && num <= 12) {
+                          setFormData((prev) => ({
+                            ...prev,
+                            parcelas_custom: value,
+                            total_parcelas: value,
+                          }))
+                          // Trigger preview calculation with custom value
+                          const valorPrincipal = parseFloat(String(formData.valor_principal || '0'))
+                          const juros = parseFloat(String(formData.juros || '0'))
+                          const acrecimos = parseFloat(String(formData.acrecimos || '0'))
+                          const valorTotal = valorPrincipal + juros + acrecimos
+                          if (!isNaN(valorPrincipal) && valorPrincipal > 0) {
+                            const { valorBase, diferencaCentavos, primeiraParcela, outrasParcelas } =
+                              calcularParcelas(valorTotal, num)
+
+                            const dataBase = formData.data_vencimento || formData.data_lancamento
+                            const conta = contaById.get(parseInt(formData.conta_id, 10) || 0)
+                            const diaVencCartao = isFormCartao && conta ? conta.dia_vencimento : null
+                            let datasVencimento: string[] = []
+                            for (let i = 0; i < num; i++) {
+                              datasVencimento.push(addMonthsToDateStr(dataBase, i, diaVencCartao))
+                            }
+
+                            setFormData((prev) => ({
+                              ...prev,
+                              valorBase,
+                              diferencaCentavos,
+                              primeiraParcela,
+                              outrasParcelas,
+                              datasVencimento,
+                            }))
+                          }
+                        } else if (value === '') {
+                          // Allow empty during typing
+                          setFormData((prev) => ({ ...prev, parcelas_custom: value }))
+                        }
+                      }}
+                      inputProps={{ min: 1, max: 12, step: 1 }}
+                      helperText="Digite um número entre 1 e 12"
+                      error={formData.parcelas_custom !== '' && (parseInt(formData.parcelas_custom, 10) < 1 || parseInt(formData.parcelas_custom, 10) > 12)}
+                    />
+                  </Grid>
+                )}
               <Grid item xs={12} sm={4}>
                 <TextField
                   fullWidth
                   size="small"
-                  label={!editingId && isFormCartao && Number(formData.total_parcelas) > 1 ? 'Valor Total da Compra' : 'Valor Principal'}
+                  label={isFormCartao && Number(formData.total_parcelas) > 1 ? 'Valor Total da Compra' : 'Valor Principal'}
+                  helperText={isFormCartao && Number(formData.total_parcelas) > 1 ? 'Este valor será distribuído entre as parcelas.' : undefined}
                   type="number"
                   value={formData.valor_principal}
                   onChange={(e) => setFormData({ ...formData, valor_principal: e.target.value })}
@@ -1524,6 +1683,39 @@ export default function FinanceiroPage() {
                   onChange={(e) => setFormData({ ...formData, observacao: e.target.value })}
                 />
               </Grid>
+              {/* Preview of calculated installments */}
+              {formData.datasVencimento && formData.datasVencimento.length > 0 && Number(formData.total_parcelas) > 1 && (
+                <Grid item xs={12}>
+                  <Card sx={{ mt: 2, border: '1px dashed', borderColor: 'secondary.main' }}>
+                    <CardContent>
+                      <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 600 }}>
+                        Preview de Parcelas {formData.parcelas_select === 'personalizado' ? ' (personalizado)' : ''}
+                      </Typography>
+                      <Typography variant="caption" color="text.secondary" sx={{ mb: 1, display: 'block' }}>
+                        Total: {formatBRL(
+                          (Number(formData.valor_principal || 0) + Number(formData.juros || 0) + Number(formData.acrecimos || 0))
+                        )} em {formData.total_parcelas}x
+                      </Typography>
+                      <Box sx={{ maxHeight: 160, overflowY: 'auto', borderTop: '1px solid', borderColor: 'divider', pt: 1 }}>
+                        {formData.datasVencimento.map((data, i) => {
+                          const parcelaValor =
+                            i === 0 ? Number(formData.primeiraParcela || 0) : Number(formData.outrasParcelas || 0)
+                          return (
+                            <Box key={i} sx={{ display: 'flex', justifyContent: 'space-between', py: 0.5, borderBottom: i === formData.datasVencimento.length - 1 ? 0 : '1px solid', borderColor: 'divider' }}>
+                              <Typography variant="body2" color="text.primary">
+                                Parcela {i + 1}: {new Date(data).toLocaleDateString('pt-BR')}
+                              </Typography>
+                              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                {formatBRL(parcelaValor)}
+                              </Typography>
+                            </Box>
+                          )
+                        })}
+                      </Box>
+                    </CardContent>
+                  </Card>
+                </Grid>
+              )}
             </Grid>
           </Box>
         </DialogContent>

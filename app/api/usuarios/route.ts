@@ -24,22 +24,31 @@ function responderSeNaoAutenticado(auth: ResultadoAutorizacao): NextResponse | n
 
 export async function GET(request: NextRequest) {
   try {
+    const auth = await autorizar(request, 'visualizar')
+    const resp = responderSeNaoAutenticado(auth)
+    if (resp) return resp
+
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
-    const empresa_id = searchParams.get('empresa_id')
+    let empresa_id = searchParams.get('empresa_id')
+
+    // Se não for admin do sistema, forçar a empresa do usuário logado
+    if (!auth.isSystemAdmin) {
+      empresa_id = auth.empresaId?.toString() || null
+    }
 
     let query = supabase
       .from('usuarios')
       .select('*, empresas(nome)')
 
     if (id) query = (query as any).eq('id', id)
-    if (empresa_id) query = (query as any).eq('empresa_id', empresa_id)
+    if (empresa_id) query = (query as any).eq('empresa_id', parseInt(empresa_id))
 
     const { data, error } = await (query as any).order('created_at', { ascending: false })
     if (error) throw error
     return NextResponse.json({ success: true, data })
-  } catch {
-    return NextResponse.json({ success: false, error: 'Erro ao buscar usuários' }, { status: 500 })
+  } catch (error: any) {
+    return NextResponse.json({ success: false, error: 'Erro ao buscar usuários: ' + error.message }, { status: 500 })
   }
 }
 

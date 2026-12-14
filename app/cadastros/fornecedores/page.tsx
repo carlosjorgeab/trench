@@ -6,6 +6,7 @@ import { Box, Grid, Card, CardContent, Typography, Button, TextField, Table, Tab
 import { Building2, Plus, Edit, Trash2, Search } from 'lucide-react'
 import { useAppUser } from '../../lib/user-context'
 import { useSupabase } from '../../lib/supabase-context'
+import { getValidAuthHeader } from '../../lib/supabase-auth-helper'
 
 interface Item {
   id: number
@@ -21,11 +22,7 @@ export default function FornecedoresPage() {
   const { supabase } = useSupabase()
 
   const getAuthHeaders = async () => {
-    const { data: { session } } = await supabase.auth.getSession()
-    return {
-      'Content-Type': 'application/json',
-      ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
-    }
+    return await getValidAuthHeader(supabase)
   }
 
   const [items, setItems] = useState<Item[]>([])

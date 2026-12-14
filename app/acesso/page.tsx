@@ -64,6 +64,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { useThemeConfig } from '../lib/theme-config-context'
+import { useAppUser } from '../lib/user-context'
 
 interface UserItem {
   id: string
@@ -184,6 +185,7 @@ const roleLabels: Record<string, { label: string; color: 'primary' | 'secondary'
 export default function AcessoPage() {
   const theme = useTheme()
   const { config } = useThemeConfig()
+  const { appUser } = useAppUser()
 
   // State
   const [users, setUsers] = useState<UserItem[]>([])
@@ -218,7 +220,11 @@ export default function AcessoPage() {
   // Fetch data
   const fetchUsers = async () => {
     try {
-      const res = await fetch('/api/usuarios')
+      // Administradores do sistema veem todos os usuários; outros veem apenas os da sua empresa
+      const isSystemAdmin = appUser?.perfil === 'admin_sistema' || appUser?.perfil === 'admin'
+      const empresaId = isSystemAdmin ? '' : appUser?.empresa_id
+      const url = empresaId ? `/api/usuarios?empresa_id=${empresaId}` : '/api/usuarios'
+      const res = await fetch(url)
       const json = await res.json()
       if (json.success) {
         setUsers(json.data.map((u: any) => ({

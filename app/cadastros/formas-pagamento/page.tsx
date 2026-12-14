@@ -5,6 +5,8 @@ import { AppShell } from '../../components/AppShell'
 import { Box, Grid, Card, CardContent, Typography, Button, TextField, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper, Chip, Dialog, DialogTitle, DialogContent, DialogActions, IconButton, Switch, FormControlLabel, FormControl, InputLabel, Select, MenuItem, Alert } from '@mui/material'
 import { DollarSign, Plus, Edit, Trash2, Search } from 'lucide-react'
 import { useAppUser } from '../../lib/user-context'
+import { getValidAuthHeader } from '../../lib/supabase-auth-helper'
+import { useSupabase } from '../../lib/supabase-context'
 
 interface Item {
   id: number
@@ -15,6 +17,15 @@ interface Item {
 
 export default function FormasdePagamentoPage() {
   const { appUser } = useAppUser()
+  const { supabase } = useSupabase()
+
+  const getAuthHeaders = async () => {
+    const header = await getValidAuthHeader(supabase)
+    return {
+      'Content-Type': 'application/json',
+      ...header
+    }
+  }
   const [items, setItems] = useState<Item[]>([])
   const [loading, setLoading] = useState(false)
   const [openDialog, setOpenDialog] = useState(false)
@@ -29,7 +40,9 @@ export default function FormasdePagamentoPage() {
     if (!appUser?.empresa_id) return
     setLoading(true)
     try {
-      const res = await fetch(`/api/formas-pagamento?empresa_id=${appUser.empresa_id}`)
+      const res = await fetch(`/api/formas-pagamento?empresa_id=${appUser.empresa_id}`, {
+        headers: await getAuthHeaders()
+      })
       const data = await res.json()
       if (data.success) {
         setItems(data.data || [])
@@ -57,7 +70,7 @@ export default function FormasdePagamentoPage() {
 
       const res = await fetch('/api/formas-pagamento', {
         method,
-        headers: { 'Content-Type': 'application/json' },
+        headers: await getAuthHeaders(),
         body: JSON.stringify(body),
       })
       const data = await res.json()
@@ -90,7 +103,10 @@ export default function FormasdePagamentoPage() {
   const handleDelete = async (id: number) => {
     if (confirm('Tem certeza que deseja deletar?')) {
       try {
-        await fetch(`/api/formas-pagamento?id=${id}`, { method: 'DELETE' })
+        await fetch(`/api/formas-pagamento?id=${id}`, {
+          method: 'DELETE',
+          headers: await getAuthHeaders()
+        })
         fetchItems()
       } catch (error) {
         console.error('Error deleting formas-pagamento:', error)
