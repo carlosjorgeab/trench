@@ -8,10 +8,10 @@ const supabase = createClient(
   process.env.SUPABASE_SERVICE_KEY || ''
 )
 
-const MODULO_CADASTROS: Modulo = 'cadastros'
+const MODULO_ACESSO: Modulo = 'acesso'
 
 async function autorizar(request: NextRequest, acao: 'visualizar' | 'criar' | 'editar' | 'deletar'): Promise<ResultadoAutorizacao> {
-  return await autorizarRequisicao(request, { modulo: MODULO_CADASTROS, acao })
+  return await autorizarRequisicao(request, { modulo: MODULO_ACESSO, acao })
 }
 
 function responderSeNaoAutenticado(auth: ResultadoAutorizacao): NextResponse | null {
@@ -22,32 +22,38 @@ function responderSeNaoAutenticado(auth: ResultadoAutorizacao): NextResponse | n
   return null
 }
 
+// Somente admin_sistema pode gerenciar grupos empresariais
+function exigeAdminSistema(auth: ResultadoAutorizacao): NextResponse | null {
+  if (auth.perfil !== 'admin_sistema') {
+    return NextResponse.json({ success: false, error: 'Acesso restrito a admin_sistema.' }, { status: 403 })
+  }
+  return null
+}
+
 export async function GET(request: NextRequest) {
   try {
     const auth = await autorizar(request, 'visualizar')
     const resp = responderSeNaoAutenticado(auth)
     if (resp) return resp
 
+    const adminResp = exigeAdminSistema(auth)
+    if (adminResp) return adminResp
+
     const { searchParams } = new URL(request.url)
-    const ativo = searchParams.get('ativo')
+    const id = searchParams.get('id')
 
     let query = supabase.from('grupos_empresariais').select('*')
 
-    if (ativo !== null) {
-      query = query.eq('ativo', ativo === 'true')
+    if (id) {
+      query = (query as any).eq('id', id)
     }
 
-    const { data, error } = await query.order('nome', { ascending: true })
-
+    const { data, error } = await (query as any).order('created_at', { ascending: false })
     if (error) throw error
 
     return NextResponse.json({ success: true, data })
   } catch (error: any) {
-    console.error('Error fetching grupos_empresariais:', error)
-    return NextResponse.json(
-      { success: false, error: 'Erro ao buscar grupos empresariais' },
-      { status: 500 }
-    )
+    return NextResponse.json({ success: false, error: 'Erro ao buscar grupos empresariais: ' + error.message }, { status: 500 })
   }
 }
 
@@ -57,22 +63,14 @@ export async function POST(request: NextRequest) {
     const resp = responderSeNaoAutenticado(auth)
     if (resp) return resp
 
-    // Apenas admin_sistema pode criar grupos empresariais
-    if (!auth.isSystemAdmin) {
-      return NextResponse.json(
-        { success: false, error: 'Apenas o administrador do sistema pode criar grupos empresariais.' },
-        { status: 403 }
-      )
-    }
+    const adminResp = exigeAdminSistema(auth)
+    if (adminResp) return adminResp
 
     const body = await request.json()
     const { nome, cnpj, email, imagem, ativo = true } = body
 
     if (!nome) {
-      return NextResponse.json(
-        { success: false, error: 'Nome do grupo empresarial é obrigatório.' },
-        { status: 400 }
-      )
+      return NextResponse.json({ success: false, error: 'Nome é obrigatório' }, { status: 400 })
     }
 
     const { data, error } = await supabase
@@ -82,13 +80,9 @@ export async function POST(request: NextRequest) {
 
     if (error) throw error
 
-    return NextResponse.json({ success: true, data: data[0] })
+    return NextResponse.json({ success: true, data })
   } catch (error: any) {
-    console.error('Error creating grupo empresarial:', error)
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Erro ao criar grupo empresarial' },
-      { status: 500 }
-    )
+    return NextResponse.json({ success: false, error: 'Erro ao criar grupo empresarial: ' + error.message }, { status: 500 })
   }
 }
 
@@ -98,22 +92,14 @@ export async function PUT(request: NextRequest) {
     const resp = responderSeNaoAutenticado(auth)
     if (resp) return resp
 
-    // Apenas admin_sistema pode editar grupos empresariais
-    if (!auth.isSystemAdmin) {
-      return NextResponse.json(
-        { success: false, error: 'Apenas o administrador do sistema pode editar grupos empresariais.' },
-        { status: 403 }
-      )
-    }
+    const adminResp = exigeAdminSistema(auth)
+    if (adminResp) return adminResp
 
     const body = await request.json()
     const { id, ...updateData } = body
 
     if (!id) {
-      return NextResponse.json(
-        { success: false, error: 'ID do grupo é obrigatório.' },
-        { status: 400 }
-      )
+      return NextResponse.json({ success: false, error: 'ID é obrigatório' }, { status: 400 })
     }
 
     const { data, error } = await supabase
@@ -124,13 +110,9 @@ export async function PUT(request: NextRequest) {
 
     if (error) throw error
 
-    return NextResponse.json({ success: true, data: data[0] })
+    return NextResponse.json({ success: true, data })
   } catch (error: any) {
-    console.error('Error updating grupo empresarial:', error)
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Erro ao atualizar grupo empresarial' },
-      { status: 500 }
-    )
+    return NextResponse.json({ success: false, error: 'Erro ao atualizar grupo empresarial: ' + error.message }, { status: 500 })
   }
 }
 
@@ -140,34 +122,25 @@ export async function DELETE(request: NextRequest) {
     const resp = responderSeNaoAutenticado(auth)
     if (resp) return resp
 
-    // Apenas admin_sistema pode deletar grupos empresariais
-    if (!auth.isSystemAdmin) {
-      return NextResponse.json(
-        { success: false, error: 'Apenas o administrador do sistema pode deletar grupos empresariais.' },
-        { status: 403 }
-      )
-    }
+    const adminResp = exigeAdminSistema(auth)
+    if (adminResp) return adminResp
 
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id')
 
     if (!id) {
-      return NextResponse.json(
-        { success: false, error: 'ID do grupo é obrigatório.' },
-        { status: 400 }
-      )
+      return NextResponse.json({ success: false, error: 'ID é obrigatório' }, { status: 400 })
     }
 
-    const { error } = await supabase.from('grupos_empresariais').delete().eq('id', id)
+    const { error } = await supabase
+      .from('grupos_empresariais')
+      .delete()
+      .eq('id', id)
 
     if (error) throw error
 
     return NextResponse.json({ success: true })
   } catch (error: any) {
-    console.error('Error deleting grupo empresarial:', error)
-    return NextResponse.json(
-      { success: false, error: error?.message || 'Erro ao deletar grupo empresarial' },
-      { status: 500 }
-    )
+    return NextResponse.json({ success: false, error: 'Erro ao deletar grupo empresarial: ' + error.message }, { status: 500 })
   }
 }

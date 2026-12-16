@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { AppShell } from '../../components/AppShell'
-import { Box, Grid, Card, CardContent, Typography, Button, TextField, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper, Chip, Dialog, DialogTitle, DialogContent, DialogActions, IconButton, Switch, FormControlLabel } from '@mui/material'
+import { Box, Grid, Card, CardContent, Typography, Button, TextField, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Paper, Chip, Dialog, DialogTitle, DialogContent, DialogActions, IconButton, Switch, FormControlLabel, FormControl, InputLabel, Select, MenuItem } from '@mui/material'
 import { Building2, Plus, Edit, Trash2, Search } from 'lucide-react'
 import { getValidAuthHeader } from '../../lib/supabase-auth-helper'
 import { useSupabase } from '../../lib/supabase-context'
@@ -13,6 +13,7 @@ interface Empresa {
   nome: string
   cnpj: string
   email: string
+  grupo_empresarial_id: number | null
   ativo: boolean
   created_at: string
 }
@@ -35,10 +36,12 @@ export default function EmpresasPage() {
   const [loading, setLoading] = useState(false)
   const [openDialog, setOpenDialog] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
+  const [grupos, setGrupos] = useState<{ id: number; nome: string }[]>([])
   const [formData, setFormData] = useState({
     nome: '',
     cnpj: '',
     email: '',
+    grupo_empresarial_id: '',
     ativo: true,
   })
 
@@ -58,8 +61,22 @@ export default function EmpresasPage() {
     }
   }
 
+  const fetchGrupos = async () => {
+    try {
+      const headers = await getAuthHeaders()
+      const res = await fetch('/api/grupos-empresariais', { headers })
+      const json = await res.json()
+      if (json.success) {
+        setGrupos((json.data || []).map((g: any) => ({ id: g.id, nome: g.nome })))
+      }
+    } catch (error) {
+      console.error('Error fetching grupos:', error)
+    }
+  }
+
   useEffect(() => {
     fetchEmpresas()
+    fetchGrupos()
   }, [])
 
   const handleCreate = async () => {
@@ -77,7 +94,7 @@ export default function EmpresasPage() {
       if (data.success) {
         setOpenDialog(false)
         setEditingId(null)
-        setFormData({ nome: '', cnpj: '', email: '', ativo: true })
+        setFormData({ nome: '', cnpj: '', email: '', grupo_empresarial_id: '', ativo: true })
         fetchEmpresas()
       }
     } catch (error) {
@@ -91,6 +108,7 @@ export default function EmpresasPage() {
       nome: empresa.nome,
       cnpj: empresa.cnpj || '',
       email: empresa.email || '',
+      grupo_empresarial_id: empresa.grupo_empresarial_id?.toString() || '',
       ativo: empresa.ativo,
     })
     setOpenDialog(true)
@@ -120,7 +138,7 @@ export default function EmpresasPage() {
           startIcon={<Plus size={16} />}
           onClick={() => {
             setEditingId(null)
-            setFormData({ nome: '', cnpj: '', email: '', ativo: true })
+            setFormData({ nome: '', cnpj: '', email: '', grupo_empresarial_id: '', ativo: true })
             setOpenDialog(true)
           }}
         >
@@ -220,6 +238,19 @@ export default function EmpresasPage() {
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
             />
+            <FormControl fullWidth size="small">
+              <InputLabel>Grupo Empresarial</InputLabel>
+              <Select
+                value={formData.grupo_empresarial_id}
+                label="Grupo Empresarial"
+                onChange={(e) => setFormData({ ...formData, grupo_empresarial_id: e.target.value })}
+              >
+                <MenuItem value="">Nenhum</MenuItem>
+                {grupos.map((g) => (
+                  <MenuItem key={g.id} value={g.id.toString()}>{g.nome}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
             <FormControlLabel
               control={
                 <Switch

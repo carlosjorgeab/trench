@@ -189,6 +189,7 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
     { label: 'Formas de Pagamento', href: '/cadastros/formas-pagamento', icon: <CreditCard size={18} /> },
     { label: 'Centros de Custo', href: '/cadastros/centros-custos', icon: <PieChart size={18} /> },
     { label: 'Empresas', href: '/cadastros/empresas', icon: <Building2 size={18} /> },
+    { label: 'Grupos Empresariais', href: '/cadastros/grupos-empresariais', icon: <Building2 size={18} /> },
     { label: 'Plano de Contas', href: '/cadastros/plano-contas', icon: <BookOpen size={18} /> },
   ]
 
@@ -221,6 +222,8 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
   })
 
   const visibleCadastrosItems = cadastrosSubItems.filter((item) => {
+    // Grupos Empresariais: somente admin_sistema
+    if (item.href === '/cadastros/grupos-empresariais') return isSystemAdmin
     return hasPermission('cadastros', 'visualizar')
   })
 
