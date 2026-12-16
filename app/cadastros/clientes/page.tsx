@@ -6,6 +6,7 @@ import { Box, Grid, Card, CardContent, Typography, Button, TextField, Table, Tab
 import { Users, Plus, Edit, Trash2, Search } from 'lucide-react'
 import { useAppUser } from '../../lib/user-context'
 import { useSupabase } from '../../lib/supabase-context'
+import { usePermission } from '../../lib/permission-context'
 
 interface Item {
   id: number
@@ -19,6 +20,7 @@ interface Item {
 export default function ClientesPage() {
   const { appUser } = useAppUser()
   const { supabase } = useSupabase()
+  const { hasPermission } = usePermission()
 
   const getAuthHeaders = async () => {
     const { data: { session } } = await supabase.auth.getSession()
@@ -27,6 +29,12 @@ export default function ClientesPage() {
       ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
     }
   }
+
+  const canViewClientes = hasPermission('cadastros', 'visualizar')
+  const canCreateCliente = hasPermission('cadastros', 'criar')
+  const canEditCliente = hasPermission('cadastros', 'editar')
+  const canDeleteCliente = hasPermission('cadastros', 'excluir')
+  const canExportCliente = hasPermission('cadastros', 'exportar')
 
   const [items, setItems] = useState<Item[]>([])
   const [loading, setLoading] = useState(false)

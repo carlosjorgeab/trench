@@ -7,6 +7,7 @@ import { DollarSign, Plus, Edit, Trash2, Search } from 'lucide-react'
 import { useAppUser } from '../../lib/user-context'
 import { getValidAuthHeader } from '../../lib/supabase-auth-helper'
 import { useSupabase } from '../../lib/supabase-context'
+import { usePermission } from '../../lib/permission-context'
 
 interface Item {
   id: number
@@ -18,6 +19,7 @@ interface Item {
 export default function FormasdePagamentoPage() {
   const { appUser } = useAppUser()
   const { supabase } = useSupabase()
+  const { hasPermission } = usePermission()
 
   const getAuthHeaders = async () => {
     const header = await getValidAuthHeader(supabase)
@@ -26,6 +28,13 @@ export default function FormasdePagamentoPage() {
       ...header
     }
   }
+
+  const canViewFormasPagamento = hasPermission('cadastros', 'visualizar')
+  const canCreateFormaPagamento = hasPermission('cadastros', 'criar')
+  const canEditFormaPagamento = hasPermission('cadastros', 'editar')
+  const canDeleteFormaPagamento = hasPermission('cadastros', 'excluir')
+  const canExportFormaPagamento = hasPermission('cadastros', 'exportar')
+
   const [items, setItems] = useState<Item[]>([])
   const [loading, setLoading] = useState(false)
   const [openDialog, setOpenDialog] = useState(false)

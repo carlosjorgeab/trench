@@ -65,6 +65,7 @@ import { useThemeConfig } from '../lib/theme-config-context'
 import { useAppUser } from '../lib/user-context'
 import { getValidAuthHeader } from '../lib/supabase-auth-helper'
 import { useSupabase } from '../lib/supabase-context'
+import { usePermission } from '../lib/permission-context'
 
 interface UserItem {
   id: string
@@ -170,6 +171,12 @@ export default function AcessoPage() {
   const { config } = useThemeConfig()
   const { appUser } = useAppUser()
   const { supabase } = useSupabase()
+  const { hasPermission, isSystemAdmin } = usePermission()
+
+  const canViewAcesso = hasPermission('acesso', 'visualizar')
+  const canCreateUsuario = hasPermission('acesso', 'criar')
+  const canEditUsuario = hasPermission('acesso', 'editar')
+  const canDeleteUsuario = hasPermission('acesso', 'excluir')
 
   const getAuthHeaders = async () => {
     return await getValidAuthHeader(supabase)

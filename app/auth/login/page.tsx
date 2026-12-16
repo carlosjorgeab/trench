@@ -41,6 +41,7 @@ function LoginContent() {
   // Seleção de empresa no login (usuário com múltiplas empresas)
   const [selectingEmpresa, setSelectingEmpresa] = useState(false)
   const [empresasDisponiveis, setEmpresasDisponiveis] = useState<{ id: number; nome: string; tipo_empresa: string | null; ativo: boolean }[]>([])
+  const [currentAuthUser, setCurrentAuthUser] = useState<any>(null)
 
   // Definir cookie de expiração de sessão baseado na configuração
   const setSessionExpiryCookie = () => {
@@ -79,6 +80,8 @@ function LoginContent() {
 
       const authUser = authData.user
       if (!authUser) throw new Error('Usuário não encontrado.')
+
+      setCurrentAuthUser(authUser)
 
       // Busca perfil na tabela usuarios via API segura (ignora RLS sem comprometer segurança)
       let appUser = await refreshAppUser(authUser.id)
@@ -125,11 +128,11 @@ function LoginContent() {
         throw new Error('Sua conta está inativa. Entre em contato com o administrador.')
       }
 
-      // Buscar empresas vinculadas ao usuário via usuarios_empresas para possível seleção
+      // Buscar empresas vinculadas ao usuário via usuario_empresas para possível seleção
       let empresasVinculadas: { id: number; nome: string; tipo_empresa: string | null; ativo: boolean }[] = []
 
       const { data: vinculos } = await supabase
-        .from('usuarios_empresas')
+        .from('usuario_empresas')
         .select('empresa_id')
         .eq('usuario_id', authUser.id)
 
@@ -249,21 +252,21 @@ function LoginContent() {
       await supabase
         .from('usuarios')
         .update({ empresa_id: empresaId })
-        .eq('id', authUser?.id || '')
+        .eq('id', currentAuthUser?.id || '')
 
-      // Marcar como ativa no usuarios_empresas
+      // Marcar como ativa no usuario_empresas
       await supabase
-        .from('usuarios_empresas')
+        .from('usuario_empresas')
         .update({ empresa_ativa: false })
-        .eq('usuario_id', authUser?.id || '')
+        .eq('usuario_id', currentAuthUser?.id || '')
 
       await supabase
-        .from('usuarios_empresas')
+        .from('usuario_empresas')
         .update({ empresa_ativa: true })
-        .eq('usuario_id', authUser?.id || '')
+        .eq('usuario_id', currentAuthUser?.id || '')
         .eq('empresa_id', empresaId)
 
-      await refreshAppUser(authUser?.id || '')
+      await refreshAppUser(currentAuthUser?.id || '')
       setSelectingEmpresa(false)
       setEmpresasDisponiveis([])
       setSessionExpiryCookie()

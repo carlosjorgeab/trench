@@ -6,6 +6,7 @@ import { Box, Grid, Card, CardContent, Typography, Button, TextField, Table, Tab
 import { Building2, Plus, Edit, Trash2, Search } from 'lucide-react'
 import { getValidAuthHeader } from '../../lib/supabase-auth-helper'
 import { useSupabase } from '../../lib/supabase-context'
+import { usePermission } from '../../lib/permission-context'
 
 interface Empresa {
   id: number
@@ -18,10 +19,17 @@ interface Empresa {
 
 export default function EmpresasPage() {
   const { supabase } = useSupabase()
+  const { hasPermission } = usePermission()
 
   const getAuthHeaders = async () => {
     return await getValidAuthHeader(supabase)
   }
+
+  const canViewEmpresas = hasPermission('cadastros', 'visualizar')
+  const canCreateEmpresa = hasPermission('cadastros', 'criar')
+  const canEditEmpresa = hasPermission('cadastros', 'editar')
+  const canDeleteEmpresa = hasPermission('cadastros', 'excluir')
+  const canExportEmpresa = hasPermission('cadastros', 'exportar')
 
   const [empresas, setEmpresas] = useState<Empresa[]>([])
   const [loading, setLoading] = useState(false)

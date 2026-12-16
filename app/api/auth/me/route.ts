@@ -31,15 +31,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: false, data: null, error: 'Usuário inativo' })
     }
 
-    // Se usuário comum não tem empresa_id, atribuir Empresa Padrão (ID 1) automaticamente
-    let empresaIdFinal = userData.empresa_id
-    if (!empresaIdFinal && userData.perfil !== 'admin_sistema' && userData.perfil !== 'admin') {
-      empresaIdFinal = 1
-      await supabase
-        .from('usuarios')
-        .update({ empresa_id: 1 })
-        .eq('id', userData.id)
-    }
+    // Usar apenas o empresa_id do usuário cadastrado — nenhum fallback forçado
+    const empresaIdFinal = userData.empresa_id
 
     let empresaNome = null
     let empresaTipo = null
@@ -54,34 +47,21 @@ export async function GET(request: NextRequest) {
 
       if (empresaData) {
         empresaNome = empresaData.nome
-        empresaTipo = empresaData.tipo_empresa || empresaData.tipo || 'filial'
+        empresaTipo = empresaData.tipo_empresa || empresaData.tipo || null
         empresaAtiva = empresaData.ativo !== false
       } else {
-        // Se a empresa específica não existe, usar Empresa ID 1 como fallback
-        const { data: empresaPadrao } = await supabase
-          .from('empresas')
-          .select('id, nome, tipo, tipo_empresa, ativo')
-          .eq('id', 1)
-          .maybeSingle()
-
-        if (empresaPadrao) {
-          empresaIdFinal = 1
-          empresaNome = empresaPadrao.nome
-          empresaTipo = empresaPadrao.tipo_empresa || empresaPadrao.tipo || 'filial'
-          empresaAtiva = true
-        } else {
-          empresaAtiva = true // Nunca bloquear se houver falha de relacionamento
-        }
+        // Empresa vinculada não encontrada na tabela empresas: manter empresa_id mas com dados null
+        // Não forçar empresa padrão
       }
     } else {
       empresaAtiva = true
     }
 
-    // Buscar empresas vinculadas ao usuário via usuarios_empresas
+    // Buscar empresas vinculadas ao usuário via usuario_empresas
     let empresasVinculadas: { id: number; nome: string; tipo_empresa: string | null; ativo: boolean }[] = []
 
     const { data: vinculos } = await supabase
-      .from('usuarios_empresas')
+      .from('usuario_empresas')
       .select('empresa_id, empresa_ativa')
       .eq('usuario_id', userData.id)
 
@@ -91,7 +71,7 @@ export async function GET(request: NextRequest) {
         .from('empresas')
         .select('id, nome, tipo_empresa, ativo')
         .in('id', empresaIds)
-    
+
       if (empresas && empresas.length > 0) {
         empresasVinculadas = empresas.map((e: any) => ({
           id: e.id,
@@ -99,31 +79,25 @@ export async function GET(request: NextRequest) {
           tipo_empresa: e.tipo_empresa || e.tipo || null,
           ativo: e.ativo !== false,
         }))
-
-        // Priorizar rigorosamente o empresa_id atual gravado na tabela usuarios (escolha do usuário)
-        const empresaAtualVinculada = empresasVinculadas.find(e => e.id === userData.empresa_id)
-        if (empresaAtualVinculada) {
-          empresaIdFinal = empresaAtualVinculada.id
-          empresaNome = empresaAtualVinculada.nome
-          empresaTipo = empresaAtualVinculada.tipo_empresa
-        } else {
-          // Se o empresa_id atual não estiver nos vínculos, usar o primeiro vínculo disponível
-          const primeiraEmpresa = empresasVinculadas[0]
-          empresaIdFinal = primeiraEmpresa.id
-          empresaNome = primeiraEmpresa.nome
-          empresaTipo = primeiraEmpresa.tipo_empresa
-
-          await supabase
-            .from('usuarios')
-            .update({ empresa_id: empresaIdFinal })
-            .eq('id', userData.id)
-        }
       }
     }
 
-    // Se ainda não definiu empresaIdFinal, usar a primeira empresa vinculada ou o empresa_id atual
-    if (!empresaIdFinal) {
-      empresaIdFinal = empresasVinculadas[0]?.id || userData.empresa_id || null
+    // SEMPRE incluir a empresa_id do usuário na lista, mesmo sem vínculo em usuario_empresas
+    if (empresaIdFinal && !empresasVinculadas.find(e => e.id === empresaIdFinal)) {
+      const { data: empresaDireta } = await supabase
+        .from('empresas')
+        .select('nome, tipo_empresa, ativo')
+        .eq('id', empresaIdFinal)
+        .maybeSingle()
+
+      if (empresaDireta) {
+        empresasVinculadas.push({
+          id: empresaIdFinal,
+          nome: empresaDireta.nome,
+          tipo_empresa: empresaDireta.tipo_empresa || null,
+          ativo: empresaDireta.ativo !== false,
+        })
+      }
     }
 
     return NextResponse.json({
@@ -135,10 +109,10 @@ export async function GET(request: NextRequest) {
         email: userData.email,
         perfil: userData.perfil || 'usuario',
         empresa_id: empresaIdFinal,
-        empresa_nome: empresaNome || 'Empresa Padrão',
-        empresa_tipo: empresaTipo || 'filial',
+        empresa_nome: empresaNome || empresasVinculadas.find(e => e.id === empresaIdFinal)?.nome || null,
+        empresa_tipo: empresaTipo || empresasVinculadas.find(e => e.id === empresaIdFinal)?.tipo_empresa || null,
         ativo: userData.ativo !== false,
-        empresas: empresasVinculadas.length > 0 ? empresasVinculadas : [{ id: empresaIdFinal || 1, nome: empresaNome || 'Empresa Padrão', tipo_empresa: 'filial', ativo: true }],
+        empresas: empresasVinculadas.length > 0 ? empresasVinculadas : [],
       }
     })
   } catch {

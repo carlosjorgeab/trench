@@ -190,10 +190,10 @@ export async function autorizarRequisicao(
       }
     }
 
-    // Se a requisição informou empresa_id diferente da corrente, verificar vínculo via usuarios_empresas
+    // Se a requisição informou empresa_id diferente da corrente, verificar vínculo via usuario_empresas
     if (empresaId !== null && empresaId !== undefined && appUser.empresa_id !== null && empresaId !== appUser.empresa_id) {
       const { data: vinculo } = await supabaseAdmin
-        .from('usuarios_empresas')
+        .from('usuario_empresas')
         .select('empresa_id')
         .eq('usuario_id', usuario.id)
         .eq('empresa_id', empresaId)

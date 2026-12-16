@@ -12,6 +12,7 @@ import { Plus, Edit, Trash2, Search, CreditCard, Landmark } from 'lucide-react'
 import { useAppUser } from '../../lib/user-context'
 import { getValidAuthHeader } from '../../lib/supabase-auth-helper'
 import { useSupabase } from '../../lib/supabase-context'
+import { usePermission } from '../../lib/permission-context'
 
 interface Item {
   id: number
@@ -55,10 +56,18 @@ const formatBRL = (val: number) =>
 export default function ContasPage() {
   const { appUser } = useAppUser()
   const { supabase } = useSupabase()
+  const { hasPermission } = usePermission()
 
   const getAuthHeaders = async () => {
     return await getValidAuthHeader(supabase)
   }
+
+  const canViewContas = hasPermission('cadastros', 'visualizar')
+  const canCreateConta = hasPermission('cadastros', 'criar')
+  const canEditConta = hasPermission('cadastros', 'editar')
+  const canDeleteConta = hasPermission('cadastros', 'excluir')
+  const canExportConta = hasPermission('cadastros', 'exportar')
+
   const [items, setItems] = useState<Item[]>([])
   const [loading, setLoading] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')

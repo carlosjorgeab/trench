@@ -30,6 +30,7 @@ import {
 import { DollarSign, TrendingUp, RefreshCw, ArrowUpRight, ArrowDownRight, ArrowLeftRight } from 'lucide-react'
 import { getValidAuthHeader } from '../lib/supabase-auth-helper'
 import { useSupabase } from '../lib/supabase-context'
+import { usePermission } from '../lib/permission-context'
 
 interface Quote {
   currency: string
@@ -40,10 +41,13 @@ interface Quote {
 
 export default function CotacaoPage() {
   const { supabase } = useSupabase()
+  const { hasPermission } = usePermission()
 
   const getAuthHeaders = async () => {
     return await getValidAuthHeader(supabase)
   }
+
+  const canViewCotacao = hasPermission('cotacao', 'visualizar')
 
   const [quotes, setQuotes] = useState<Quote[]>([
     { currency: 'Dólar Comercial', code: 'USD', rate: 5.742, lastUpdated: 'Tempo Real' },

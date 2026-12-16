@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useSupabase } from '../lib/supabase-context'
 import { getValidAuthHeader } from '../lib/supabase-auth-helper'
 import { useAppUser } from '../lib/user-context'
+import { usePermission } from '../lib/permission-context'
 import { useThemeConfig } from '../lib/theme-config-context'
 import {
   Box,
@@ -80,6 +81,7 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
   const router = useRouter()
   const { supabase, refreshUser, user } = useSupabase()
   const { appUser, refreshAppUser } = useAppUser()
+  const { hasPermission, isSystemAdmin, loadingPermissions } = usePermission()
 
   const getAuthHeaders = async (): Promise<Record<string, string>> => {
     return getValidAuthHeader(supabase)
@@ -205,10 +207,38 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
     },
   ]
 
+  // Filtrar itens de navegação baseado em permissões
+  const visiblePrimaryItems = primaryNavItems.filter((item) => {
+    if (item.href === '/dashboard') return hasPermission('dashboard', 'visualizar')
+    return true
+  })
+
+  const visibleFinancialItems = financialNavItems.filter((item) => {
+    if (item.href === '/financeiro') return hasPermission('financeiro', 'visualizar')
+    if (item.href === '/prestacao') return hasPermission('prestacao', 'visualizar')
+    if (item.href === '/cotacao') return hasPermission('cotacao', 'visualizar')
+    return true
+  })
+
+  const visibleCadastrosItems = cadastrosSubItems.filter((item) => {
+    return hasPermission('cadastros', 'visualizar')
+  })
+
+  const visibleAdminItems = adminNavItems.filter((item) => {
+    if (item.href === '/acesso') return hasPermission('acesso', 'visualizar')
+    if (item.href === '/configuracao') return hasPermission('configuracao', 'visualizar')
+    return true
+  })
+
   const isRouteActive = (href: string) => {
     if (href === '/dashboard') return pathname === '/dashboard'
     if (href === '/cadastros') return pathname === '/cadastros'
     return pathname === href || pathname?.startsWith(`${href}/`)
+  }
+
+  // Enquanto as permissões estão carregando, não renderizar sidebar (evita flicker de módulos)
+  if (loadingPermissions && !isSystemAdmin) {
+    return null
   }
 
   const renderNavItem = (item: NavItem, isSubItem: boolean = false) => {
@@ -448,137 +478,153 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
           },
         }}
       >
-        {/* Módulo Principal */}
-        <Typography
-          variant="caption"
-          color="text.secondary"
-          sx={{
-            px: 1.5,
-            py: 0.5,
-            display: 'block',
-            fontWeight: 700,
-            textTransform: 'uppercase',
-            letterSpacing: '0.08em',
-            fontSize: '0.68rem',
-          }}
-        >
-          Visão Geral
-        </Typography>
-        <List disablePadding sx={{ mb: 1.5 }}>
-          {primaryNavItems.map((item) => renderNavItem(item))}
-        </List>
-
-        <Divider sx={{ my: 1, opacity: 0.6 }} />
-
-        {/* Módulo Financeiro */}
-        <Typography
-          variant="caption"
-          color="text.secondary"
-          sx={{
-            px: 1.5,
-            py: 0.5,
-            display: 'block',
-            fontWeight: 700,
-            textTransform: 'uppercase',
-            letterSpacing: '0.08em',
-            fontSize: '0.68rem',
-          }}
-        >
-          Financeiro & Operações
-        </Typography>
-        <List disablePadding sx={{ mb: 1.5 }}>
-          {financialNavItems.map((item) => renderNavItem(item))}
-        </List>
-
-        <Divider sx={{ my: 1, opacity: 0.6 }} />
-
-        {/* Módulo Cadastros (Expansível / Colapsável) */}
-        <Box sx={{ mb: 1.5 }}>
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              px: 1.5,
-              py: 0.5,
-            }}
-          >
+        {visiblePrimaryItems.length > 0 && (
+          <>
+            {/* Módulo Principal */}
             <Typography
               variant="caption"
               color="text.secondary"
               sx={{
+                px: 1.5,
+                py: 0.5,
+                display: 'block',
                 fontWeight: 700,
                 textTransform: 'uppercase',
                 letterSpacing: '0.08em',
                 fontSize: '0.68rem',
               }}
             >
-              Cadastros Mestres
+              Visão Geral
             </Typography>
-            <Chip
-              label="8 entidades"
-              size="small"
-              sx={{ height: 18, fontSize: '0.65rem', bgcolor: alpha(theme.palette.divider, 0.4) }}
-            />
-          </Box>
+            <List disablePadding sx={{ mb: 1.5 }}>
+              {visiblePrimaryItems.map((item) => renderNavItem(item))}
+            </List>
 
-          <ListItem disablePadding sx={{ mb: 0.5 }}>
-            <ListItemButton
-              onClick={() => setCadastrosOpen(!cadastrosOpen)}
-              selected={isCadastrosActive}
+            <Divider sx={{ my: 1, opacity: 0.6 }} />
+          </>
+        )}
+
+        {visibleFinancialItems.length > 0 && (
+          <>
+            {/* Módulo Financeiro */}
+            <Typography
+              variant="caption"
+              color="text.secondary"
               sx={{
-                py: 1,
-                px: 1.75,
-                borderRadius: `${config.borderRadius}px`,
-                bgcolor: isCadastrosActive ? alpha(theme.palette.primary.main, 0.06) : 'transparent',
-                '&:hover': {
-                  bgcolor: alpha(theme.palette.action.hover, 0.06),
-                },
+                px: 1.5,
+                py: 0.5,
+                display: 'block',
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '0.08em',
+                fontSize: '0.68rem',
               }}
             >
-              <ListItemIcon sx={{ minWidth: 38, color: isCadastrosActive ? 'primary.main' : 'text.secondary' }}>
-                <Database size={20} />
-              </ListItemIcon>
-              <ListItemText
-                primary="Cadastros"
-                primaryTypographyProps={{
-                  fontSize: '0.9rem',
-                  fontWeight: isCadastrosActive ? 600 : 500,
-                  color: isCadastrosActive ? 'primary.main' : 'text.primary',
-                }}
-              />
-              {cadastrosOpen ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
-            </ListItemButton>
-          </ListItem>
-
-          <Collapse in={cadastrosOpen} timeout="auto" unmountOnExit>
-            <List disablePadding component="div">
-              {cadastrosSubItems.map((item) => renderNavItem(item, true))}
+              Financeiro & Operações
+            </Typography>
+            <List disablePadding sx={{ mb: 1.5 }}>
+              {visibleFinancialItems.map((item) => renderNavItem(item))}
             </List>
-          </Collapse>
-        </Box>
 
-        <Divider sx={{ my: 1, opacity: 0.6 }} />
+            <Divider sx={{ my: 1, opacity: 0.6 }} />
+          </>
+        )}
 
-        {/* Módulo Sistema & Configurações */}
-        <Typography
-          variant="caption"
-          color="text.secondary"
-          sx={{
-            px: 1.5,
-            py: 0.5,
-            display: 'block',
-            fontWeight: 700,
-            textTransform: 'uppercase',
-            letterSpacing: '0.08em',
-            fontSize: '0.68rem',
-          }}
-        >
-          Administração
-        </Typography>
-        <List disablePadding>
-          {adminNavItems.map((item) => renderNavItem(item))}
-        </List>
+        {visibleCadastrosItems.length > 0 && (
+          <>
+            {/* Módulo Cadastros (Expansível / Colapsável) */}
+            <Box sx={{ mb: 1.5 }}>
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  px: 1.5,
+                  py: 0.5,
+                }}
+              >
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{
+                    fontWeight: 700,
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.08em',
+                    fontSize: '0.68rem',
+                  }}
+                >
+                  Cadastros Mestres
+                </Typography>
+                <Chip
+                  label="8 entidades"
+                  size="small"
+                  sx={{ height: 18, fontSize: '0.65rem', bgcolor: alpha(theme.palette.divider, 0.4) }}
+                />
+              </Box>
+
+              <ListItem disablePadding sx={{ mb: 0.5 }}>
+                <ListItemButton
+                  onClick={() => setCadastrosOpen(!cadastrosOpen)}
+                  selected={isCadastrosActive}
+                  sx={{
+                    py: 1,
+                    px: 1.75,
+                    borderRadius: `${config.borderRadius}px`,
+                    bgcolor: isCadastrosActive ? alpha(theme.palette.primary.main, 0.06) : 'transparent',
+                    '&:hover': {
+                      bgcolor: alpha(theme.palette.action.hover, 0.06),
+                    },
+                  }}
+                >
+                  <ListItemIcon sx={{ minWidth: 38, color: isCadastrosActive ? 'primary.main' : 'text.secondary' }}>
+                    <Database size={20} />
+                  </ListItemIcon>
+                  <ListItemText
+                    primary="Cadastros"
+                    primaryTypographyProps={{
+                      fontSize: '0.9rem',
+                      fontWeight: isCadastrosActive ? 600 : 500,
+                      color: isCadastrosActive ? 'primary.main' : 'text.primary',
+                    }}
+                  />
+                  {cadastrosOpen ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
+                </ListItemButton>
+              </ListItem>
+
+              <Collapse in={cadastrosOpen} timeout="auto" unmountOnExit>
+                <List disablePadding component="div">
+                  {visibleCadastrosItems.map((item) => renderNavItem(item, true))}
+                </List>
+              </Collapse>
+            </Box>
+
+            <Divider sx={{ my: 1, opacity: 0.6 }} />
+          </>
+        )}
+
+        {visibleAdminItems.length > 0 && (
+          <>
+            {/* Módulo Sistema & Configurações */}
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{
+                px: 1.5,
+                py: 0.5,
+                display: 'block',
+                fontWeight: 700,
+                textTransform: 'uppercase',
+                letterSpacing: '0.08em',
+                fontSize: '0.68rem',
+              }}
+            >
+              Administração
+            </Typography>
+            <List disablePadding>
+              {visibleAdminItems.map((item) => renderNavItem(item))}
+            </List>
+          </>
+        )}
       </Box>
 
       {/* Footer Controls */}

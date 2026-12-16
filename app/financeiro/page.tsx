@@ -16,6 +16,8 @@ import ConfirmDialog from '../components/ConfirmDialog'
 import { useAppUser } from '../lib/user-context'
 import { useSupabase } from '../lib/supabase-context'
 import { getValidAuthHeader } from '../lib/supabase-auth-helper'
+import { usePermission } from '../lib/permission-context'
+import { useThemeConfig } from '../lib/theme-config-context'
 import { formatBRL, isCartaoTipo } from '@/lib/utils'
 import {
   addMonthsToDateStr,
@@ -106,6 +108,13 @@ export default function FinanceiroPage() {
   const [payContaBancariaId, setPayContaBancariaId] = useState<string>('')
   const [payDataPagamento, setPayDataPagamento] = useState<string>(new Date().toISOString().split('T')[0])
   const [payError, setPayError] = useState<string | null>(null)
+
+  const { hasPermission, isSystemAdmin, loadingPermissions } = usePermission()
+
+  const canCreateLancamento = hasPermission('financeiro', 'criar')
+  const canEditLancamento = hasPermission('financeiro', 'editar')
+  const canDeleteLancamento = hasPermission('financeiro', 'excluir')
+  const canExportLancamento = hasPermission('financeiro', 'exportar')
 
   const [formData, setFormData] = useState<{
     tipo: string; conta_id: string; categoria_id: string; forma_pagamento_id: string;

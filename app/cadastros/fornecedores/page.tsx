@@ -7,6 +7,7 @@ import { Building2, Plus, Edit, Trash2, Search } from 'lucide-react'
 import { useAppUser } from '../../lib/user-context'
 import { useSupabase } from '../../lib/supabase-context'
 import { getValidAuthHeader } from '../../lib/supabase-auth-helper'
+import { usePermission } from '../../lib/permission-context'
 
 interface Item {
   id: number
@@ -20,10 +21,17 @@ interface Item {
 export default function FornecedoresPage() {
   const { appUser } = useAppUser()
   const { supabase } = useSupabase()
+  const { hasPermission } = usePermission()
 
   const getAuthHeaders = async () => {
     return await getValidAuthHeader(supabase)
   }
+
+  const canViewFornecedores = hasPermission('cadastros', 'visualizar')
+  const canCreateFornecedor = hasPermission('cadastros', 'criar')
+  const canEditFornecedor = hasPermission('cadastros', 'editar')
+  const canDeleteFornecedor = hasPermission('cadastros', 'excluir')
+  const canExportFornecedor = hasPermission('cadastros', 'exportar')
 
   const [items, setItems] = useState<Item[]>([])
   const [loading, setLoading] = useState(false)

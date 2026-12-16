@@ -65,6 +65,7 @@ import {
 } from 'lucide-react'
 import { useThemeConfig } from '../lib/theme-config-context'
 import { useAppUser } from '../lib/user-context'
+import { usePermission } from '../lib/permission-context'
 
 interface FinancialSummary {
   saldoTotal: number
@@ -130,7 +131,13 @@ interface Transaction {
 }
 
 function FinancialTicker() {
-  const [indicators, setIndicators] = useState([
+  interface IndicatorItem {
+    code: string
+    value: string | number
+    variation: number
+  }
+
+  const [indicators, setIndicators] = useState<IndicatorItem[]>([
     { code: 'SELIC', value: '11.25% a.a.', variation: 0 },
     { code: 'USD/BRL', value: 'R$ 5,74', variation: 0.45 },
     { code: 'EUR/BRL', value: 'R$ 6,08', variation: -0.20 },
@@ -221,7 +228,7 @@ function FinancialTicker() {
                 {item.code}
               </Typography>
               <Typography variant="caption" sx={{ fontWeight: 600, fontFamily: 'monospace' }}>
-                {typeof item.value === 'number' ? item.value.toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : item.value}
+                {typeof item.value === 'number' ? item.value.toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : (typeof item.value === 'string' ? item.value : String(item.value))}
               </Typography>
               <Chip
                 label={`${isPositive ? '+' : ''}${item.variation}%`}
@@ -276,6 +283,14 @@ export default function DashboardPage() {
   const [contasOption, setContasOption] = useState<{ id: number; nome: string }[]>([])
   const [centrosCustoOption, setCentrosCustoOption] = useState<{ id: number; nome: string }[]>([])
 
+  const { hasPermission, isSystemAdmin, loadingPermissions } = usePermission()
+
+  const canViewDashboard = hasPermission('dashboard', 'visualizar')
+  const canCreateFinanceiro = hasPermission('financeiro', 'criar')
+  const canEditFinanceiro = hasPermission('financeiro', 'editar')
+  const canDeleteFinanceiro = hasPermission('financeiro', 'excluir')
+  const canExportFinanceiro = hasPermission('financeiro', 'exportar')
+
   useEffect(() => {
     if (appUser?.empresa_id) {
       fetch(`/api/contas?empresa_id=${appUser.empresa_id}`)
@@ -295,7 +310,6 @@ export default function DashboardPage() {
   }
 
   const fetchDashboardData = async () => {
-    const isSystemAdmin = appUser?.perfil === 'admin_sistema'
     if (!appUser?.empresa_id && !isSystemAdmin) {
       setError('Empresa não vinculada ao usuário')
       setLoading(false)
@@ -304,6 +318,11 @@ export default function DashboardPage() {
     setLoading(true)
     setError(null)
     try {
+      if (!appUser?.id) {
+        setError('Usuário não autenticado')
+        setLoading(false)
+        return
+      }
       const params = new URLSearchParams()
       params.set('user_id', appUser.id)
       if (selectedContaId !== 'todos') params.set('conta_id', selectedContaId)
@@ -415,8 +434,6 @@ export default function DashboardPage() {
       </AppShell>
     )
   }
-
-  const isSystemAdmin = appUser?.perfil === 'admin_sistema'
 
   if (!appUser.empresa_id && !isSystemAdmin) {
     return (

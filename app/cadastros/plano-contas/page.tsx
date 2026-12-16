@@ -7,6 +7,7 @@ import { FileText, Plus, Edit, Trash2, Search } from 'lucide-react'
 import { useAppUser } from '../../lib/user-context'
 import { getValidAuthHeader } from '../../lib/supabase-auth-helper'
 import { useSupabase } from '../../lib/supabase-context'
+import { usePermission } from '../../lib/permission-context'
 
 interface Item {
   id: number
@@ -22,10 +23,18 @@ interface Item {
 export default function PlanodeContasPage() {
   const { appUser } = useAppUser()
   const { supabase } = useSupabase()
+  const { hasPermission } = usePermission()
 
   const getAuthHeaders = async () => {
     return await getValidAuthHeader(supabase)
   }
+
+  const canViewPlanoContas = hasPermission('cadastros', 'visualizar')
+  const canCreatePlanoConta = hasPermission('cadastros', 'criar')
+  const canEditPlanoConta = hasPermission('cadastros', 'editar')
+  const canDeletePlanoConta = hasPermission('cadastros', 'excluir')
+  const canExportPlanoConta = hasPermission('cadastros', 'exportar')
+
   const [items, setItems] = useState<Item[]>([])
   const [loading, setLoading] = useState(false)
   const [openDialog, setOpenDialog] = useState(false)

@@ -7,6 +7,7 @@ import { TrendingUp, Plus, Edit, Trash2, Search } from 'lucide-react'
 import { useAppUser } from '../../lib/user-context'
 import { getValidAuthHeader } from '../../lib/supabase-auth-helper'
 import { useSupabase } from '../../lib/supabase-context'
+import { usePermission } from '../../lib/permission-context'
 
 interface Item {
   id: number
@@ -18,10 +19,18 @@ interface Item {
 export default function CentrosdeCustoPage() {
   const { appUser } = useAppUser()
   const { supabase } = useSupabase()
+  const { hasPermission } = usePermission()
 
   const getAuthHeaders = async () => {
     return await getValidAuthHeader(supabase)
   }
+
+  const canViewCentrosCustos = hasPermission('cadastros', 'visualizar')
+  const canCreateCentroCusto = hasPermission('cadastros', 'criar')
+  const canEditCentroCusto = hasPermission('cadastros', 'editar')
+  const canDeleteCentroCusto = hasPermission('cadastros', 'excluir')
+  const canExportCentroCusto = hasPermission('cadastros', 'exportar')
+
   const [items, setItems] = useState<Item[]>([])
   const [loading, setLoading] = useState(false)
   const [openDialog, setOpenDialog] = useState(false)

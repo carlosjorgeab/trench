@@ -7,6 +7,7 @@ import { FileText, Plus, Edit, Trash2, Search } from 'lucide-react'
 import { useAppUser } from '../../lib/user-context'
 import { getValidAuthHeader } from '../../lib/supabase-auth-helper'
 import { useSupabase } from '../../lib/supabase-context'
+import { usePermission } from '../../lib/permission-context'
 
 interface Item {
   id: number
@@ -20,10 +21,18 @@ interface Item {
 export default function CategoriasPage() {
   const { appUser } = useAppUser()
   const { supabase } = useSupabase()
+  const { hasPermission } = usePermission()
 
   const getAuthHeaders = async () => {
     return await getValidAuthHeader(supabase)
   }
+
+  const canViewCategorias = hasPermission('cadastros', 'visualizar')
+  const canCreateCategoria = hasPermission('cadastros', 'criar')
+  const canEditCategoria = hasPermission('cadastros', 'editar')
+  const canDeleteCategoria = hasPermission('cadastros', 'excluir')
+  const canExportCategoria = hasPermission('cadastros', 'exportar')
+
   const [items, setItems] = useState<Item[]>([])
   const [planoContas, setPlanoContas] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
