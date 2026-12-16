@@ -216,7 +216,10 @@ export async function autorizarRequisicao(
   }
 
   // Verificar permissão no módulo (se informado)
-  if (modulo && acao && !isSystemAdmin) {
+  // admin_empresa (responsável pela empresa) tem acesso ao cadastro de usuários (módulo acesso)
+  const isAdminEmpresa = appUser.perfil === 'admin_empresa'
+  const moduloAcessoLivre = modulo === 'acesso' && isAdminEmpresa
+  if (modulo && acao && !isSystemAdmin && !moduloAcessoLivre) {
     const permitido = await temPermissao(usuario.id, modulo, acao)
     if (!permitido) {
       return {

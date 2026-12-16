@@ -277,7 +277,7 @@ async function getRecentTransactions(empresaId: number, limit = 10, contaId?: nu
       categoria_id,
       categorias(nome),
       conta_id,
-      contas(nome),
+      contas!fk_lancamentos_conta(nome),
       cliente_id,
       clientes(nome)
     `)

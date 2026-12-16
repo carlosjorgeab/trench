@@ -170,13 +170,13 @@ CREATE TABLE IF NOT EXISTS usuarios (
     empresa_id INTEGER REFERENCES empresas(id),
     nome VARCHAR(255) NOT NULL,
     email VARCHAR(255) NOT NULL,
-    perfil VARCHAR(50) DEFAULT 'usuario' CHECK (perfil IN ('admin_sistema', 'admin_empresa', 'gestor', 'analista', 'usuario')),
+    perfil VARCHAR(50) DEFAULT 'usuario' CHECK (perfil IN ('admin_sistema', 'admin_empresa', 'usuario')),
     ativo BOOLEAN DEFAULT true,
     created_at TIMESTAMP DEFAULT NOW()
 );
 
 -- Tabela de vinculação Usuário x Empresa (permitir várias empresas por usuário)
-CREATE TABLE IF NOT EXISTS usuarios_empresas (
+CREATE TABLE IF NOT EXISTS usuario_empresas (
     id SERIAL PRIMARY KEY,
     usuario_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
     empresa_id INTEGER REFERENCES empresas(id) ON DELETE CASCADE,

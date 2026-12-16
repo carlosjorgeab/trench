@@ -39,15 +39,34 @@ export async function GET(request: NextRequest) {
 
     let query = supabase
       .from('usuarios')
-      .select('*, empresas(nome)')
+      .select('*')
 
     if (id) query = (query as any).eq('id', id)
     if (empresa_id) query = (query as any).eq('empresa_id', parseInt(empresa_id))
 
     const { data, error } = await (query as any).order('created_at', { ascending: false })
     if (error) throw error
-    return NextResponse.json({ success: true, data })
+
+    // Join manual com empresas (nao depende de deteccao automatica de FK)
+    const empresaIds = Array.from(new Set((data || []).map((u: any) => u.empresa_id).filter(Boolean)))
+    let empresasMap: Record<number, string> = {}
+    if (empresaIds.length > 0) {
+      const { data: empresas, error: empError } = await supabase
+        .from('empresas')
+        .select('id, nome')
+        .in('id', empresaIds as number[])
+      if (empError) throw empError
+      empresasMap = Object.fromEntries((empresas || []).map((e: any) => [e.id, e.nome]))
+    }
+
+    const users = (data || []).map((u: any) => ({
+      ...u,
+      empresas_nome: u.empresa_id ? empresasMap[u.empresa_id] || null : null,
+    }))
+
+    return NextResponse.json({ success: true, data: users })
   } catch (error: any) {
+    console.error('GET /api/usuarios error:', error)
     return NextResponse.json({ success: false, error: 'Erro ao buscar usuários: ' + error.message }, { status: 500 })
   }
 }
@@ -96,6 +115,7 @@ export async function POST(request: NextRequest) {
         empresa_id: parseInt(empresa_id),
         nome,
         email,
+        perfil: perfil || 'usuario',
         ativo
       }])
       .select()
@@ -107,6 +127,11 @@ export async function POST(request: NextRequest) {
     }
 
     // 3. Salvar permissões granulares (se fornecidas) ou aplicar defaults por perfil
+    // Criar vinculo em usuario_empresas (empresa ativa)
+    await supabase
+      .from('usuario_empresas')
+      .upsert([{ usuario_id: authUserId, empresa_id: parseInt(empresa_id), empresa_ativa: true }], { onConflict: 'usuario_id,empresa_id' })
+
     const modulosPermissoes = permissoes || getDefaultPermissions(perfil || 'usuario')
     const permissoesData = modulosPermissoes.map((modulo: string) => ({
       usuario_id: authUserId,
@@ -265,7 +290,7 @@ function getDefaultPermissions(perfil: string) {
   ]
 
   if (perfil === 'admin_sistema') return allModules
-  if (perfil === 'admin_empresa') return allModules.filter(m => m !== 'acesso' && m !== 'configuracao')
+  if (perfil === 'admin_empresa') return allModules.filter(m => m !== 'configuracao')
   // perfil 'usuario': apenas módulos com permissões atribuídas individualmente
   return []
 }
