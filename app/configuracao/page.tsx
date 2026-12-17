@@ -37,6 +37,8 @@ import {
   Switch,
 } from '@mui/material'
 import { useThemeConfig, THEME_PRESETS, ThemeConfig } from '../lib/theme-config-context'
+import { getValidAuthHeader } from '../lib/supabase-auth-helper'
+import { useSupabase } from '../lib/supabase-context'
 import {
   Palette,
   Settings,
@@ -59,6 +61,7 @@ import {
 } from 'lucide-react'
 
 export default function ConfiguracaoPage() {
+  const { supabase } = useSupabase()
   const {
     config,
     updateConfig,
@@ -91,9 +94,32 @@ export default function ConfiguracaoPage() {
     }
   }
 
-  const handleSave = () => {
+  const getAuthHeaders = async () => {
+    return await getValidAuthHeader(supabase)
+  }
+
+  const handleSave = async () => {
     updateConfig(localConfig)
-    setSnackbarMessage('Configurações visuais salvas com sucesso!')
+    try {
+      const headers = await getAuthHeaders()
+      const res = await fetch('/api/configuracoes-sistema', {
+        method: 'PUT',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          session_timeout: localConfig.sessionTimeoutMinutes,
+          disable_multi_login: localConfig.enableSingleSession,
+        }),
+      })
+      const json = await res.json()
+      if (json.success) {
+        setSnackbarMessage('Configurações de sessão salvas no banco de dados!')
+      } else {
+        setSnackbarMessage('Erro ao salvar configurações de sessão no banco: ' + json.error)
+      }
+    } catch (error) {
+      console.error('Erro ao salvar configurações de sessão:', error)
+      setSnackbarMessage('Erro ao salvar configurações de sessão no banco')
+    }
     setSnackbarOpen(true)
   }
 

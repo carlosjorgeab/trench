@@ -489,8 +489,8 @@ export default function AcessoPage() {
                   <TableHead>
                     <TableRow>
                       <TableCell>Usuário</TableCell>
-                      <TableCell>Empresa</TableCell>
                       <TableCell>Perfil</TableCell>
+                      <TableCell>Empresa</TableCell>
                       <TableCell>Ativo</TableCell>
                       <TableCell align="center">Ações</TableCell>
                     </TableRow>
