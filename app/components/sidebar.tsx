@@ -31,6 +31,7 @@ import {
   LayoutDashboard,
   DollarSign,
   FileSpreadsheet,
+  FileText,
   TrendingUp,
   Database,
   Users,
@@ -178,6 +179,11 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
       href: '/cotacao',
       icon: <TrendingUp size={20} />,
     },
+    {
+      label: 'Relatórios',
+      href: '/relatorios',
+      icon: <FileText size={20} />,
+    },
   ]
 
   const cadastrosSubItems: NavItem[] = [
@@ -218,6 +224,7 @@ export function Sidebar({ mobileOpen: externalMobileOpen, onMobileClose }: Sideb
     if (item.href === '/financeiro') return hasPermission('financeiro', 'visualizar')
     if (item.href === '/prestacao') return hasPermission('prestacao', 'visualizar')
     if (item.href === '/cotacao') return hasPermission('cotacao', 'visualizar')
+    if (item.href === '/relatorios') return hasPermission('relatorios', 'visualizar')
     return true
   })
 

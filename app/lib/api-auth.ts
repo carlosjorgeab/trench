@@ -34,6 +34,7 @@ export const MODULOS = [
   'prestacao',
   'cotacao',
   'cadastros',
+  'relatorios',
   'acesso',
   'configuracao',
 ] as const
